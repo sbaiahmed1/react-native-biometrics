@@ -69,6 +69,7 @@ export interface Spec extends TurboModule {
     biometricStrength?: 'weak' | 'strong';
     allowDeviceCredentials?: boolean;
     failIfExists?: boolean;
+    useStrongBox?: boolean;
   }): Promise<{
     publicKey: string;
   }>;
