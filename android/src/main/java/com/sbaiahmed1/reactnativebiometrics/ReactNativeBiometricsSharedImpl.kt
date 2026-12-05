@@ -341,7 +341,7 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
   }
 
   fun createKeysWithType(keyAlias: String?, keyType: String?, biometricStrength: String?, allowDeviceCredentials: Boolean, failIfExists: Boolean, promise: Promise) {
-    createKeysInternal(keyAlias, keyType, biometricStrength, allowDeviceCredentials, failIfExists, requireAuthentication = true, promise = promise)
+    createKeysInternal(keyAlias, keyType, biometricStrength, allowDeviceCredentials, failIfExists, requireAuthentication = true, preferStrongBox = true, promise = promise)
   }
 
   fun createKeysWithOptions(options: ReadableMap, promise: Promise) {
@@ -351,14 +351,15 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
     val biometricStrength = if (options.hasKey("biometricStrength")) options.getString("biometricStrength") else null
     val allowDeviceCredentials = if (options.hasKey("allowDeviceCredentials")) options.getBoolean("allowDeviceCredentials") else false
     val failIfExists = if (options.hasKey("failIfExists")) options.getBoolean("failIfExists") else false
-    createKeysInternal(keyAlias, keyType, biometricStrength, allowDeviceCredentials, failIfExists, requireAuthentication, promise)
+    val preferStrongBox = if (options.hasKey("useStrongBox") && !options.isNull("useStrongBox")) options.getBoolean("useStrongBox") else true
+    createKeysInternal(keyAlias, keyType, biometricStrength, allowDeviceCredentials, failIfExists, requireAuthentication, preferStrongBox, promise)
   }
 
-  private fun createKeysInternal(keyAlias: String?, keyType: String?, biometricStrength: String?, allowDeviceCredentials: Boolean, failIfExists: Boolean, requireAuthentication: Boolean, promise: Promise) {
+  private fun createKeysInternal(keyAlias: String?, keyType: String?, biometricStrength: String?, allowDeviceCredentials: Boolean, failIfExists: Boolean, requireAuthentication: Boolean, preferStrongBox: Boolean, promise: Promise) {
     val actualKeyAlias = getKeyAlias(keyAlias)
     val actualKeyType = keyType?.lowercase() ?: "rsa2048"
     val requestedStrength = biometricStrength ?: "strong"
-    debugLog("createKeys called with keyAlias: ${keyAlias ?: "default"}, using: $actualKeyAlias, keyType: $actualKeyType, biometricStrength: $requestedStrength, allowDeviceCredentials: $allowDeviceCredentials, requireAuthentication: $requireAuthentication")
+    debugLog("createKeys called with keyAlias: ${keyAlias ?: "default"}, using: $actualKeyAlias, keyType: $actualKeyType, biometricStrength: $requestedStrength, allowDeviceCredentials: $allowDeviceCredentials, requireAuthentication: $requireAuthentication, useStrongBox: $preferStrongBox")
 
     if (biometricStrength != null && biometricStrength.lowercase() !in setOf("weak", "strong")) {
       debugLog("createKeys failed - Invalid biometricStrength: $biometricStrength")
@@ -391,8 +392,9 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
       when (actualKeyType) {
         "rsa2048" -> {
           val keyPairGenerator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore")
-          val useStrongBox = BiometricUtils.isStrongBoxAvailable(context)
-          debugLog("StrongBox available: $useStrongBox")
+          val strongBoxAvailable = BiometricUtils.isStrongBoxAvailable(context)
+          val useStrongBox = preferStrongBox && strongBoxAvailable
+          debugLog("StrongBox available: $strongBoxAvailable, requested: $preferStrongBox, using: $useStrongBox")
 
           fun buildRsaSpec(strongBox: Boolean): KeyGenParameterSpec {
             val builder = KeyGenParameterSpec.Builder(
@@ -481,8 +483,9 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
 
         "ec256" -> {
           val keyPairGenerator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
-          val useStrongBox = BiometricUtils.isStrongBoxAvailable(context)
-          debugLog("StrongBox available: $useStrongBox")
+          val strongBoxAvailable = BiometricUtils.isStrongBoxAvailable(context)
+          val useStrongBox = preferStrongBox && strongBoxAvailable
+          debugLog("StrongBox available: $strongBoxAvailable, requested: $preferStrongBox, using: $useStrongBox")
 
           fun buildEcSpec(strongBox: Boolean): KeyGenParameterSpec {
             val builder = KeyGenParameterSpec.Builder(

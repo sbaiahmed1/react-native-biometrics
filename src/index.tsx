@@ -161,6 +161,7 @@ export function createKeysWithOptions(
     biometricStrength,
     allowDeviceCredentials = false,
     failIfExists = false,
+    useStrongBox = true,
   } = options;
 
   if (
@@ -183,6 +184,7 @@ export function createKeysWithOptions(
       biometricStrength,
       allowDeviceCredentials,
       failIfExists,
+      useStrongBox,
     },
     () =>
       ReactNativeBiometrics.createKeysWithOptions({
@@ -196,6 +198,7 @@ export function createKeysWithOptions(
           ? allowDeviceCredentials
           : false,
         failIfExists,
+        useStrongBox,
       })
   );
 }
@@ -544,6 +547,19 @@ export type CreateKeysOptions = {
   allowDeviceCredentials?: boolean;
   /** When true, rejects with KEY_ALREADY_EXISTS instead of replacing the key. */
   failIfExists?: boolean;
+  /**
+   * Android only; ignored on iOS. When true (default), the key is created in
+   * StrongBox if the device has one, falling back to the TEE if StrongBox
+   * generation fails. When false, StrongBox is skipped and the key is created
+   * in the TEE.
+   *
+   * Leave this at the default unless StrongBox is known to misbehave on the
+   * device, e.g. signing fails with KEY_USER_NOT_AUTHENTICATED right after a
+   * successful prompt. A TEE key is still hardware-backed and non-exportable,
+   * but StrongBox offers stronger isolation, so opting out lowers the key's
+   * protection. The setting applies at creation: recreate the key to change it.
+   */
+  useStrongBox?: boolean;
 };
 
 export type PublicKeyResult = {
