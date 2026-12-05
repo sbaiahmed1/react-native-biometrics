@@ -1369,6 +1369,7 @@ describe('Non-Biometric Signing', () => {
         biometricStrength: undefined,
         allowDeviceCredentials: false,
         failIfExists: false,
+        useStrongBox: true,
       });
     });
 
@@ -1387,6 +1388,7 @@ describe('Non-Biometric Signing', () => {
         biometricStrength: 'strong',
         allowDeviceCredentials: true,
         failIfExists: true,
+        useStrongBox: true,
       });
     });
 
@@ -1405,7 +1407,18 @@ describe('Non-Biometric Signing', () => {
         biometricStrength: undefined,
         allowDeviceCredentials: false,
         failIfExists: false,
+        useStrongBox: true,
       });
+    });
+
+    it('forwards useStrongBox: false to opt out of StrongBox', async () => {
+      await Biometrics.createKeysWithOptions({
+        keyType: 'ec256',
+        useStrongBox: false,
+      });
+      expect(NativeBiometrics.createKeysWithOptions).toHaveBeenLastCalledWith(
+        expect.objectContaining({ useStrongBox: false })
+      );
     });
 
     it('normalizes an empty-string alias to undefined', async () => {
