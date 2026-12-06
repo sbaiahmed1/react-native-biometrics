@@ -104,13 +104,13 @@ Our pre-commit hooks verify that the linter and tests pass when committing.
 
 ### Publishing to npm
 
-We use [release-it](https://github.com/release-it/release-it) to make it easier to publish new versions. It handles common tasks like bumping version based on semver, creating tags and releases etc.
+Releases are automated with [release-please](https://github.com/googleapis/release-please) and the `Release` workflow (`.github/workflows/release.yml`). Nobody publishes from their machine.
 
-To publish new versions, run the following:
+1. Merge changes into `main` with [Conventional Commits](https://www.conventionalcommits.org/en) messages. `fix:` gives a patch release, `feat:` a minor one, and while the version is below 1.0.0 a `BREAKING CHANGE` also gives a minor one. `docs:` commits are listed in the changelog, and `chore:`, `ci:`, `test:`, `build:`, `refactor:` and `style:` commits stay out of it.
+2. On each push to `main`, release-please opens or updates a release PR titled `chore(main): release x.y.z`. It bumps `package.json`, `.release-please-manifest.json` and `CHANGELOG.md`.
+3. Merge the release PR when you want to ship. The workflow then tags `vx.y.z`, creates the GitHub release with the changelog as its notes, runs lint, typecheck and tests, builds the package, and publishes it to npm.
 
-```sh
-yarn release
-```
+Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored in the repository.
 
 ### Scripts
 
