@@ -104,7 +104,12 @@ jobs:
           target="$INCREMENT"
           if [ -n "$VERSION" ]; then
             version="${VERSION#v}"
-            if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            # Strict SemVer, matched against the whole string (no extra lines):
+            # no leading zeros, no empty prerelease identifiers.
+            num='(0|[1-9][0-9]*)'
+            id='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+            semver="^$num\\.$num\\.$num(-$id(\\.$id)*)?$"
+            if ! [[ "$version" =~ $semver ]]; then
               echo "::error::'$VERSION' is not a version like 1.2.3 or 1.2.3-beta.0."
               exit 1
             fi
