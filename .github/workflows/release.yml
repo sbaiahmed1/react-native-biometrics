@@ -1,54 +1,44 @@
 name: Release
 
-# On every push to main, release-please opens or updates a release PR with the
-# next version and its changelog, worked out from Conventional Commits.
-# Merging that PR tags the release, creates the GitHub release, and publishes
-# the package to npm through trusted publishing (OIDC, no npm token).
+# Manual release: Actions > Release > Run workflow, then pick the version bump.
+# Runs the repo's `yarn release` (release-it): bumps package.json, updates
+# CHANGELOG.md, commits, tags, pushes to main, creates the GitHub release, and
+# publishes to npm through trusted publishing (OIDC, no npm token).
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
+    inputs:
+      increment:
+        description: Version bump
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+      dry-run:
+        description: Dry run (show the version and changelog, change nothing)
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  release-please:
+  release:
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
-    outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
-    steps:
-      - name: Run release-please
-        id: release
-        uses: googleapis/release-please-action@v5
-        with:
-          # PRs opened with the default GITHUB_TOKEN do not trigger other
-          # workflows, so CI would not run on the release PR. Set the
-          # RELEASE_PLEASE_TOKEN secret (a fine-grained PAT or GitHub App token)
-          # to get CI on it; the default token works otherwise.
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
-
-  publish:
-    needs: release-please
-    if: ${{ needs.release-please.outputs.release_created == 'true' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
+      contents: write # release commit, tag and GitHub release
       id-token: write # npm trusted publishing
+    env:
+      LEFTHOOK: 0 # skip local git hooks for the release commit
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
+          fetch-depth: 0 # release-it needs the tags and history
 
       - name: Setup
         uses: ./.github/actions/setup
@@ -65,8 +55,8 @@ jobs:
       - name: Build package
         run: yarn prepare
 
-      # Trusted publishing needs Node 22.14+ and npm 11.5.1+; the project's
-      # .nvmrc pins an older Node, so switch only for the publish step.
+      # Trusted publishing needs Node 22.14+ and npm 11.5.1+; .nvmrc pins an
+      # older Node, so switch only after the checks and the build.
       - name: Setup Node.js for publishing
         uses: actions/setup-node@v4
         with:
@@ -76,7 +66,18 @@ jobs:
       - name: Update npm
         run: npm install -g npm@^11.5.1
 
-      # The package was built above; skip lifecycle scripts so publishing
-      # does not rebuild it under a different Node version.
-      - name: Publish to npm
-        run: npm publish --ignore-scripts
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # --npm.skipChecks: `npm whoami` cannot authenticate with trusted
+      # publishing. --ignore-scripts: the package is already built above.
+      - name: Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          yarn release ${{ inputs.increment }} --ci
+          --npm.skipChecks
+          --npm.publishArgs=--ignore-scripts
+          ${{ inputs.dry-run && '--dry-run' || '' }}

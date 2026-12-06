@@ -104,13 +104,13 @@ Our pre-commit hooks verify that the linter and tests pass when committing.
 
 ### Publishing to npm
 
-Releases are automated with [release-please](https://github.com/googleapis/release-please) and the `Release` workflow (`.github/workflows/release.yml`). Nobody publishes from their machine.
+Releases are a manual step that runs in GitHub Actions. Pushing to `main` does not release anything.
 
-1. Merge changes into `main` with [Conventional Commits](https://www.conventionalcommits.org/en) messages. `fix:` gives a patch release, `feat:` a minor one, and while the version is below 1.0.0 a `BREAKING CHANGE` also gives a minor one. `docs:` commits are listed in the changelog, and `chore:`, `ci:`, `test:`, `build:`, `refactor:` and `style:` commits stay out of it.
-2. On each push to `main`, release-please opens or updates a release PR titled `chore(main): release x.y.z`. It bumps `package.json`, `.release-please-manifest.json` and `CHANGELOG.md`.
-3. Merge the release PR when you want to ship. The workflow then tags `vx.y.z`, creates the GitHub release with the changelog as its notes, runs lint, typecheck and tests, builds the package, and publishes it to npm.
+1. Make sure the commits on `main` follow [Conventional Commits](https://www.conventionalcommits.org/en). They become the changelog: `feat:` under Features, `fix:` under Bug Fixes, `perf:`, `revert:` and `docs:` in their own sections, and `BREAKING CHANGE` footers at the top. `chore:`, `ci:`, `test:`, `build:`, `refactor:` and `style:` commits are left out.
+2. On GitHub, open **Actions > Release > Run workflow** on `main` and pick the version bump (`patch`, `minor` or `major`). Tick **Dry run** first to see the version and changelog without changing anything.
+3. The workflow runs lint, typecheck and tests, builds the package, then runs `yarn release` ([release-it](https://github.com/release-it/release-it)). That bumps `package.json`, updates `CHANGELOG.md`, commits and tags `vx.y.z` on `main`, creates the GitHub release with the changelog as its notes, and publishes to npm.
 
-Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored in the repository.
+Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored in the repository and no one-time password is needed.
 
 ### Scripts
 
