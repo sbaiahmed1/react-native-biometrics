@@ -990,7 +990,7 @@ const result = await createKeysWithOptions({
 });
 ```
 
-**Opting out of StrongBox (Android):** by default, keys go into StrongBox when the device has one, with a TEE fallback if StrongBox generation fails. On some devices StrongBox rejects valid auth tokens, so `sign()` fails with `KEY_USER_NOT_AUTHENTICATED` right after a successful prompt ([#112](https://github.com/sbaiahmed1/react-native-biometrics/issues/112)). Pass `useStrongBox: false` to create the key in the TEE instead. The key stays hardware-backed and non-exportable, but StrongBox isolates it more strongly, so only opt out on devices where StrongBox misbehaves. The option takes effect at creation; recreate the key to change it. iOS ignores it.
+**Opting out of StrongBox (Android):** by default, keys go into StrongBox when the device has one, with a TEE fallback if StrongBox generation fails. On some devices StrongBox rejects valid auth tokens, so `signWithOptions()` and `verifyKeySignature()` fail with `KEY_USER_NOT_AUTHENTICATED` right after a successful prompt ([#112](https://github.com/sbaiahmed1/react-native-biometrics/issues/112)). Pass `useStrongBox: false` to create the key in the TEE instead. The key stays hardware-backed and non-exportable, but StrongBox isolates it more strongly, so only opt out on devices where StrongBox misbehaves. The option takes effect at creation; recreate the key to change it. iOS ignores it.
 ```javascript
 const result = await createKeysWithOptions({
   keyType: 'ec256',
