@@ -38,6 +38,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          # The tip of main when the run starts, not when it was queued: a run
+          # waiting behind another release must include that release's commit.
+          ref: main
           fetch-depth: 0 # release-it needs the tags and history
 
       - name: Setup
@@ -70,6 +73,17 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # release-it publishes to npm before it pushes the release commit and
+      # tag, so stop here if main moved during the run: publishing from a
+      # stale checkout would leave npm ahead of git.
+      - name: Check main is up to date
+        run: |
+          git fetch --quiet origin main
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+            echo "::error::main moved to $(git rev-parse --short origin/main) after this run checked out $(git rev-parse --short HEAD). Run the release again."
+            exit 1
+          fi
 
       # --npm.skipChecks: `npm whoami` cannot authenticate with trusted
       # publishing. --ignore-scripts: the package is already built above.
