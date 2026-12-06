@@ -107,7 +107,7 @@ Our pre-commit hooks verify that the linter and tests pass when committing.
 Releases are a manual step that runs in GitHub Actions. Pushing to `main` does not release anything.
 
 1. Make sure the commits on `main` follow [Conventional Commits](https://www.conventionalcommits.org/en). They become the changelog: `feat:` under Features, `fix:` under Bug Fixes, `perf:`, `revert:` and `docs:` in their own sections, and `BREAKING CHANGE` footers at the top. `chore:`, `ci:`, `test:`, `build:`, `refactor:` and `style:` commits are left out.
-2. On GitHub, open **Actions > Release > Run workflow** on `main` and pick the version bump (`patch`, `minor` or `major`). Tick **Dry run** first to see the version and changelog without changing anything.
+2. On GitHub, open **Actions > Release > Run workflow** on `main` and pick the version bump (`patch`, `minor` or `major`). To release a specific version instead, type it in **Exact version** (for example `1.0.0`, or `1.0.0-beta.0` for a prerelease, which is published under the npm tag `beta` instead of `latest`); it overrides the bump. Tick **Dry run** first to see the version and changelog without changing anything.
 3. The workflow runs lint, typecheck and tests, builds the package, then runs `yarn release` ([release-it](https://github.com/release-it/release-it)). That bumps `package.json`, updates `CHANGELOG.md`, commits and tags `vx.y.z` on `main`, creates the GitHub release with the changelog as its notes, and publishes to npm.
 
 Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored in the repository and no one-time password is needed.
