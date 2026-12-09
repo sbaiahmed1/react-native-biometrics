@@ -34,9 +34,9 @@ jobs:
   release:
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    # The release environment holds RELEASE_DEPLOY_KEY. It accepts only main
-    # and waits for a maintainer's approval, so a workflow on another branch
-    # cannot read the key that bypasses the ruleset on main.
+    # The release environment holds RELEASE_DEPLOY_KEY, the deploy key that
+    # may bypass the ruleset on main. It accepts only main and waits for a
+    # maintainer's approval, so a workflow on another branch cannot read it.
     environment: release
     permissions:
       contents: write # release commit, tag and GitHub release
@@ -47,10 +47,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          # Pushes the release commit and tag with the release deploy key: the
-          # ruleset on main lets deploy keys bypass its pull request rule, and
-          # GITHUB_TOKEN cannot. The key is a secret of the release environment.
-          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
           # The tip of main when the run starts, not when it was queued: a run
           # waiting behind another release must include that release's commit.
           ref: main
@@ -128,47 +124,21 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      # release-it runs with npm publishing off: it bumps package.json, updates
-      # CHANGELOG.md, commits, tags, pushes to main and creates the GitHub
-      # release. The next step publishes only after that push succeeded, so a
-      # push rejected because main moved, or by a rule on main, leaves nothing
-      # on npm. --npm.skipChecks: `npm whoami` cannot authenticate with trusted
-      # publishing.
+      # release-it bumps package.json, updates CHANGELOG.md, commits and tags,
+      # here only: the push, the GitHub release and the npm publish are the
+      # next steps, in that order, so a push that is rejected leaves nothing
+      # on npm. --npm.skipChecks: `npm whoami` cannot authenticate with
+      # trusted publishing.
       - name: Release
         id: release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET: ${{ steps.plan.outputs.target }}
           PUBLISH_ONLY: ${{ steps.plan.outputs.publish-only }}
           DRY_RUN: ${{ inputs.dry-run }}
         run: |
           if [ "$PUBLISH_ONLY" = "true" ]; then
             next="$TARGET"
-            # The earlier run can stop after the push but before the GitHub
-            # release, so create it if it is missing, as release-it would: its
-            # CHANGELOG.md entry as the notes, a pre-release for x.y.z-id.
-            if gh release view "v$next" >/dev/null 2>&1; then
-              echo "The GitHub release v$next exists."
-            else
-              notes="$(awk -v v="$next" '
-                /^#+ \[/ { if (on) exit; if (index($0, "[" v "]")) on = 1 }
-                /^Releases before / { next }
-                on { print }
-              ' CHANGELOG.md)"
-              if [ -z "$notes" ]; then
-                echo "::error::CHANGELOG.md at v$next has no entry for $next, so its GitHub release cannot be created."
-                exit 1
-              fi
-              flags=()
-              if [[ "$next" == *-* ]]; then flags+=(--prerelease); fi
-              if [ "$DRY_RUN" = "true" ]; then
-                echo "Dry run: would create the GitHub release v$next (${flags[*]:-not a pre-release}) with these notes:"
-                echo "$notes"
-              else
-                gh release create "v$next" --verify-tag --title "Release $next" --notes "$notes" "${flags[@]}"
-              fi
-            fi
           else
             next="$(yarn release "$TARGET" --ci --release-version --npm.skipChecks | tail -n 1)"
             version_like='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
@@ -176,7 +146,7 @@ jobs:
               echo "::error::release-it did not give a next version (got '$next')."
               exit 1
             fi
-            args=("$TARGET" --ci --npm.publish=false --npm.skipChecks)
+            args=("$TARGET" --ci --npm.publish=false --npm.skipChecks --git.push=false --github.release=false)
             if [ "$DRY_RUN" = "true" ]; then
               args+=(--dry-run)
             fi
@@ -193,6 +163,51 @@ jobs:
           fi
           echo "version=$next" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # The deploy key exists only in this step, which runs nothing but git and
+      # ssh, so no dependency code from the steps above or below can copy it.
+      # The commit and the tag go up together or not at all.
+      - name: Push the release
+        if: ${{ !inputs.dry-run && steps.plan.outputs.publish-only != 'true' }}
+        env:
+          DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.release.outputs.version }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          key="$RUNNER_TEMP/release_deploy_key"
+          hosts="$RUNNER_TEMP/github_known_hosts"
+          trap 'rm -f "$key" "$hosts"' EXIT
+          (umask 077 && printf '%s\n' "$DEPLOY_KEY" > "$key")
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$hosts"
+          git push --atomic "git@github.com:$REPOSITORY.git" HEAD:refs/heads/main "refs/tags/v$VERSION"
+
+      # The GitHub release, with the version's CHANGELOG.md entry as its notes
+      # and as a pre-release for x.y.z-id versions, as release-it makes it. A
+      # publish-only retry creates it too if the earlier run stopped before it.
+      - name: Create the GitHub release
+        if: ${{ !inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "The GitHub release v$VERSION exists."
+            exit 0
+          fi
+          notes="$(awk -v v="$VERSION" '
+            /^#+ \[/ { if (on) exit; if (index($0, "[" v "]")) on = 1 }
+            /^Releases before / { next }
+            on { print }
+          ' CHANGELOG.md)"
+          if [ -z "$notes" ]; then
+            echo "::error::CHANGELOG.md has no entry for $VERSION, so its GitHub release cannot be created."
+            exit 1
+          fi
+          flags=()
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "v$VERSION" --verify-tag --title "Release $VERSION" --notes "$notes" "${flags[@]}"
 
       # --ignore-scripts: the package is already built above.
       - name: Publish to npm
