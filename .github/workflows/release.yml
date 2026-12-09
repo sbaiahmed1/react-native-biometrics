@@ -43,6 +43,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          # Pushes the release commit and tag with the release deploy key: the
+          # ruleset on main lets deploy keys bypass its pull request rule, and
+          # GITHUB_TOKEN cannot. Only this workflow uses the key.
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
           # The tip of main when the run starts, not when it was queued: a run
           # waiting behind another release must include that release's commit.
           ref: main
