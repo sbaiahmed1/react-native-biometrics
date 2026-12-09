@@ -6,7 +6,7 @@
 
 * the minimum React Native version is 0.81, and the
 minimum Expo SDK is 54.
-* React Native 0.76 or newer with the new architecture is
+* React Native 0.81 or newer with the new architecture is
 required. On iOS, subscribeToBiometricChanges() no longer starts
 detection; call startBiometricChangeDetection() as on Android.
 
