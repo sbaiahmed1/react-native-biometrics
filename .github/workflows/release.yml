@@ -34,6 +34,10 @@ jobs:
   release:
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
+    # The release environment holds RELEASE_DEPLOY_KEY. It accepts only main
+    # and waits for a maintainer's approval, so a workflow on another branch
+    # cannot read the key that bypasses the ruleset on main.
+    environment: release
     permissions:
       contents: write # release commit, tag and GitHub release
       id-token: write # npm trusted publishing
@@ -45,7 +49,7 @@ jobs:
         with:
           # Pushes the release commit and tag with the release deploy key: the
           # ruleset on main lets deploy keys bypass its pull request rule, and
-          # GITHUB_TOKEN cannot. Only this workflow uses the key.
+          # GITHUB_TOKEN cannot. The key is a secret of the release environment.
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
           # The tip of main when the run starts, not when it was queued: a run
           # waiting behind another release must include that release's commit.

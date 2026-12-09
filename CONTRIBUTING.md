@@ -110,7 +110,7 @@ Releases are a manual step that runs in GitHub Actions. Pushing to `main` does n
 
 If the npm publish fails after the push, the release commit and tag are already on `main`. Run the workflow again with **Exact version** set to that version: it checks out that version's tag, runs the checks and the build on it, and only publishes it, so pull requests merged in the meantime are not included.
 
-Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored in the repository and no one-time password is needed. The workflow pushes the release commit and tag to `main` with a deploy key (the `RELEASE_DEPLOY_KEY` secret), which the ruleset on `main` lets past its pull request rule.
+Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored in the repository and no one-time password is needed. The workflow pushes the release commit and tag to `main` with a deploy key, which the ruleset on `main` lets past its pull request rule. The key is the `RELEASE_DEPLOY_KEY` secret of the `release` environment, which only `main` can use, so each run waits for a maintainer to approve it under **Review deployments** before it starts.
 
 ### Scripts
 
