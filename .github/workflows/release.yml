@@ -130,12 +130,37 @@ jobs:
         id: release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET: ${{ steps.plan.outputs.target }}
           PUBLISH_ONLY: ${{ steps.plan.outputs.publish-only }}
           DRY_RUN: ${{ inputs.dry-run }}
         run: |
           if [ "$PUBLISH_ONLY" = "true" ]; then
             next="$TARGET"
+            # The earlier run can stop after the push but before the GitHub
+            # release, so create it if it is missing, as release-it would: its
+            # CHANGELOG.md entry as the notes, a pre-release for x.y.z-id.
+            if gh release view "v$next" >/dev/null 2>&1; then
+              echo "The GitHub release v$next exists."
+            else
+              notes="$(awk -v v="$next" '
+                /^#+ \[/ { if (on) exit; if (index($0, "[" v "]")) on = 1 }
+                /^Releases before / { next }
+                on { print }
+              ' CHANGELOG.md)"
+              if [ -z "$notes" ]; then
+                echo "::error::CHANGELOG.md at v$next has no entry for $next, so its GitHub release cannot be created."
+                exit 1
+              fi
+              flags=()
+              if [[ "$next" == *-* ]]; then flags+=(--prerelease); fi
+              if [ "$DRY_RUN" = "true" ]; then
+                echo "Dry run: would create the GitHub release v$next (${flags[*]:-not a pre-release}) with these notes:"
+                echo "$notes"
+              else
+                gh release create "v$next" --verify-tag --title "Release $next" --notes "$notes" "${flags[@]}"
+              fi
+            fi
           else
             next="$(yarn release "$TARGET" --ci --release-version --npm.skipChecks | tail -n 1)"
             version_like='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
