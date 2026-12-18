@@ -93,7 +93,7 @@ The `NSFaceIDUsageDescription` key from step 1 is still required. Projects that 
 <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 ```
 
-2. **Check the SDK versions of the app:**
+2. **Check the SDK versions in the root `android/build.gradle`:**
 
 | Setting | Minimum |
 |---|---|
@@ -110,7 +110,7 @@ Dependency 'androidx.biometric:biometric:1.4.0' requires libraries and applicati
 depend on it to compile against version 36.1 or later of the Android APIs.
 ```
 
-To fix it, set `compileSdkVersion` to 37.
+To fix it, set `compileSdkVersion` to 37 in the `ext` block of the root `android/build.gradle`. The library module reads the root value, so a `compileSdk` change in `android/app/build.gradle` alone leaves the library at 36, and `./gradlew assembleDebug` still fails. In an Expo project, set `android.compileSdkVersion` with the [`expo-build-properties`](https://docs.expo.dev/versions/latest/sdk/build-properties/) plugin.
 
 3. **Add ProGuard rules (if using ProGuard) in `android/app/proguard-rules.pro`:**
 
