@@ -93,17 +93,24 @@ The `NSFaceIDUsageDescription` key from step 1 is still required. Projects that 
 <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 ```
 
-2. **Ensure minimum SDK version in `android/app/build.gradle`:**
+2. **Check the SDK versions of the app:**
 
-```gradle
-android {
-    compileSdkVersion 34
-    defaultConfig {
-        minSdkVersion 23
-        targetSdkVersion 34
-    }
-}
+| Setting | Minimum |
+|---|---|
+| `minSdkVersion` | 24 |
+| `compileSdkVersion` | 36 with Android Gradle Plugin 8, 36.1 with Android Gradle Plugin 9 |
+| Android Gradle Plugin | 8.9.1 |
+
+React Native 0.81 to 0.86 set `compileSdkVersion` 36 and use Android Gradle Plugin 8. React Native 0.87 and later set 37. An app that keeps these defaults needs no change.
+
+The compile SDK minimum comes from `androidx.biometric` 1.4.0, which declares 36.1. Android Gradle Plugin 8 compares only the major number, so 36 builds. Android Gradle Plugin 9 (tested with 9.2.1) also compares the minor number. With `compileSdkVersion` 36 it stops the build with this message:
+
+```text
+Dependency 'androidx.biometric:biometric:1.4.0' requires libraries and applications that
+depend on it to compile against version 36.1 or later of the Android APIs.
 ```
+
+To fix it, set `compileSdkVersion` to 37.
 
 3. **Add ProGuard rules (if using ProGuard) in `android/app/proguard-rules.pro`:**
 
