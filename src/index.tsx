@@ -407,11 +407,13 @@ export function keyExists(keyAlias?: string): Promise<boolean> {
  * invalidation, so the app can stop offering biometric sign-in and ask the
  * user to set it up again.
  *
- * Rejects when the state cannot be determined, with `IS_KEY_VALID_ERROR` on
- * Android and a Keychain status code on iOS. On iOS it also rejects, for
- * example with `BIOMETRY_LOCKOUT`, while the enrolled biometrics cannot be
- * read for a key bound to them. Retry later and do not treat the key as
- * invalid.
+ * Rejects when the state cannot be determined. The code is
+ * `IS_KEY_VALID_ERROR` on Android. On iOS it is one of the codes that the
+ * library gives a failed Keychain call, such as `UNKNOWN_ERROR`. The error
+ * codes reference lists them under "iOS Keychain status codes". On iOS it
+ * also rejects, for example with `BIOMETRY_LOCKOUT`, while the enrolled
+ * biometrics cannot be read for a key bound to them. Retry later and do not
+ * treat the key as invalid.
  *
  * The result only tells which UI to show: the key state can change before the
  * next call, so the signing call still has to handle errors. On iOS, a key
