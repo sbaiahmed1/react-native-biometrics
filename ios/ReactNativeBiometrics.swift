@@ -678,6 +678,10 @@ public class ReactNativeBiometricsImpl: NSObject {
   /// set changed since the key was created. These are the two conditions the
   /// signing path checks before it prompts. Any other Keychain status rejects,
   /// so the caller can retry instead of dropping the user's setup.
+  ///
+  /// The enrolled set recorded at creation lives in UserDefaults, which an
+  /// uninstall clears while the Keychain keeps the key. A key left over from a
+  /// previous install therefore resolves true even if enrollment changed.
   @objc
   public func isKeyValid(_ keyAlias: NSString?,
                     resolver resolve: @escaping PromiseResolveBlock,
