@@ -408,8 +408,10 @@ export function keyExists(keyAlias?: string): Promise<boolean> {
  * user to set it up again.
  *
  * Rejects when the state cannot be determined, with `IS_KEY_VALID_ERROR` on
- * Android and a Keychain status code on iOS. Retry later and do not treat the
- * key as invalid.
+ * Android and a Keychain status code on iOS. On iOS it also rejects, for
+ * example with `BIOMETRY_LOCKOUT`, while the enrolled biometrics cannot be
+ * read for a key bound to them. Retry later and do not treat the key as
+ * invalid.
  *
  * The result only tells which UI to show: the key state can change before the
  * next call, so the signing call still has to handle errors. On iOS, a key

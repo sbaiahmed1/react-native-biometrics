@@ -119,6 +119,8 @@ On iOS, `signWithOptions()`, `verifyKeySignature()` and `sign()` reject with `DA
 
 `createKeys()`, `createKeysWithOptions()`, `deleteKeys()`, `getPublicKey()`, `isKeyValid()`, `getAllKeys()` and `configureKeyAlias()` reject with these codes.
 
+On iOS, `isKeyValid()` can also reject with an authentication code such as `BIOMETRY_LOCKOUT` or `BIOMETRY_NOT_AVAILABLE`. That happens for a key created with `BiometricStrength.Strong` while iOS can't report the enrolled biometrics.
+
 | Code | Description | Platform |
 |------|-------------|----------|
 | `KEY_ALREADY_EXISTS` | `createKeys()` with `failIfExists: true` found an existing key with the alias. | Both |
