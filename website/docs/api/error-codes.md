@@ -145,7 +145,7 @@ On iOS, `isKeyValid()` can also reject with an authentication code such as `BIOM
 
 ## iOS Keychain status codes
 
-When a Keychain call fails, iOS maps the status to one of these codes. `deleteKeys()`, `getPublicKey()`, `isKeyValid()` and `getAllKeys()` reject with them; `signWithOptions()`, `verifyKeySignature()`, `sign()` and `getKeyAttributes()` return them in `errorCode`.
+When a Keychain call fails, iOS maps the status to one of these codes. `deleteKeys()`, `getPublicKey()`, `isKeyValid()` and `getAllKeys()` reject with them; `signWithOptions()`, `verifyKeySignature()`, `sign()` and `getKeyAttributes()` return them in `errorCode`. `isKeyValid()` resolves `false` for a missing key, so it doesn't reject with `KEY_NOT_FOUND`.
 
 | Code | Description | Platform |
 |------|-------------|----------|
