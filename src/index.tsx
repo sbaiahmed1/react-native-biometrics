@@ -415,9 +415,11 @@ export function keyExists(keyAlias?: string): Promise<boolean> {
  *
  * The result only tells which UI to show: the key state can change before the
  * next call, so the signing call still has to handle errors. On iOS, a key
- * created by an earlier version of the library and left over from a previous
- * install of the app resolves `true` even if biometric enrollment changed,
- * because its enrollment record was lost with the uninstall.
+ * bound to the enrolled biometrics resolves `true` even after an enrollment
+ * change when the library has no enrollment record for it. That can happen
+ * for a key left over from a previous install of the app: one created by an
+ * earlier version of the library, or one whose record could not be saved to
+ * the Keychain.
  *
  * @example
  * const usable = await isKeyValid('example-sign-in');
