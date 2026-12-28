@@ -136,7 +136,7 @@ const isKeyValid = (keyAlias?: string): Promise<boolean> => {
 - Resolves `true` when the key can sign. A key that needs authentication for every signature counts as usable before the user authenticates.
 - Resolves `false` when no key exists for the alias.
 - Resolves `false` when the system has permanently invalidated the key. Such a key never works again, so create it again with `createKeys()`.
-- Rejects when the library can't read the state of the key, so that a temporary failure isn't reported as an invalid key. The code is `IS_KEY_VALID_ERROR` on Android and one of the [iOS Keychain status codes](./error-codes.md#ios-keychain-status-codes) on iOS.
+- Rejects when the library can't read the state of the key, so that a temporary failure isn't reported as an invalid key. The code is `IS_KEY_VALID_ERROR` on Android and one of the [iOS Keychain status codes](./error-codes.md#ios-keychain-status-codes) on iOS. On iOS, a key created with `BiometricStrength.Strong` also rejects while the enrolled biometrics can't be read, for example with `BIOMETRY_LOCKOUT` after too many failed attempts.
 
 The result describes the key at the time of the call. The key can change before the next call, so `signWithOptions()` can still fail afterward.
 

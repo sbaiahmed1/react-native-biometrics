@@ -48,7 +48,7 @@ public class ReactNativeBiometricsImpl: NSObject {
 
   private func clearStoredBiometricDomainState(for keyTag: String) {
     UserDefaults.standard.removeObject(forKey: biometricDomainStateStorageKey(for: keyTag))
-    SecItemDelete(biometricDomainStateKeychainQuery(for: keyTag) as CFDictionary)
+    removeBiometricDomainStateKeychainCopy(for: keyTag)
   }
 
   private func persistCurrentBiometricDomainState(for keyTag: String) {
@@ -65,7 +65,11 @@ public class ReactNativeBiometricsImpl: NSObject {
       domainState.base64EncodedString(),
       forKey: biometricDomainStateStorageKey(for: keyTag)
     )
-    writeBiometricDomainStateKeychainCopy(domainState, for: keyTag)
+    writeBiometricDomainStateKeychainCopy(
+      domainState,
+      keyFingerprint: keyFingerprintWithoutInteraction(for: keyTag),
+      for: keyTag
+    )
   }
 
   private func hasBiometricDomainStateChanged(for keyTag: String) -> Bool {
@@ -114,9 +118,15 @@ public class ReactNativeBiometricsImpl: NSObject {
   // record. The Keychain copy below stays with the key. Only isKeyValid() uses
   // it, and it decides the result only when UserDefaults has no record. The
   // signing path and validateKeyIntegrity() read UserDefaults alone, as before.
+  //
+  // The copy is found by alias, so it also names the key it was written for:
+  // a copy that a failed delete or update left behind must not describe the
+  // key that replaced it.
 
   private enum BiometricDomainStateCopy {
-    case found(Data)
+    /// keyFingerprint is nil when the Keychain did not hand out the key
+    /// without authentication at the time the copy was written.
+    case found(domainState: Data, keyFingerprint: Data?)
     case none
     /// The Keychain could not say whether a copy exists.
     case unreadable(OSStatus)
@@ -125,8 +135,8 @@ public class ReactNativeBiometricsImpl: NSObject {
   private enum BiometricEnrollmentCheck {
     case unchanged
     case changed
-    /// The record could not be read, so the answer is not known.
-    case unknown(OSStatus)
+    /// The record or the current enrollment could not be read.
+    case unknown(ReactNativeBiometricsError)
   }
 
   private func biometricDomainStateKeychainQuery(for keyTag: String) -> [String: Any] {
@@ -140,6 +150,7 @@ public class ReactNativeBiometricsImpl: NSObject {
   private func biometricDomainStateKeychainCopy(for keyTag: String) -> BiometricDomainStateCopy {
     var query = biometricDomainStateKeychainQuery(for: keyTag)
     query[kSecReturnData as String] = true
+    query[kSecReturnAttributes as String] = true
     query[kSecMatchLimit as String] = kSecMatchLimitOne
 
     var result: CFTypeRef?
@@ -147,10 +158,19 @@ public class ReactNativeBiometricsImpl: NSObject {
 
     switch status {
     case errSecSuccess:
-      guard let domainState = result as? Data else {
+      guard let item = result as? [String: Any],
+            let domainState = item[kSecValueData as String] as? Data else {
         return .unreadable(errSecDecode)
       }
-      return .found(domainState)
+      // An empty copy stands for "no record": see removeBiometricDomainStateKeychainCopy.
+      if domainState.isEmpty {
+        return .none
+      }
+      let keyFingerprint = item[kSecAttrGeneric as String] as? Data
+      return .found(
+        domainState: domainState,
+        keyFingerprint: keyFingerprint?.isEmpty == false ? keyFingerprint : nil
+      )
     case errSecItemNotFound:
       return .none
     default:
@@ -158,19 +178,25 @@ public class ReactNativeBiometricsImpl: NSObject {
     }
   }
 
-  /// Writes the Keychain copy of the record. A failure is only logged: the
-  /// UserDefaults record still covers this install, and key creation must not
-  /// fail because of the copy.
-  private func writeBiometricDomainStateKeychainCopy(_ domainState: Data, for keyTag: String) {
+  /// Writes the Keychain copy of the record together with the fingerprint of
+  /// the key it describes. A failure is only logged: the UserDefaults record
+  /// still covers this install, and key creation must not fail because of the
+  /// copy.
+  private func writeBiometricDomainStateKeychainCopy(
+    _ domainState: Data,
+    keyFingerprint: Data?,
+    for keyTag: String
+  ) {
     let query = biometricDomainStateKeychainQuery(for: keyTag)
-    var status = SecItemUpdate(
-      query as CFDictionary,
-      [kSecValueData as String: domainState] as CFDictionary
-    )
+    let values: [String: Any] = [
+      kSecValueData as String: domainState,
+      kSecAttrGeneric as String: keyFingerprint ?? Data()
+    ]
+
+    var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
 
     if status == errSecItemNotFound {
-      var attributes = query
-      attributes[kSecValueData as String] = domainState
+      var attributes = query.merging(values) { _, new in new }
       // Not a secret, and device-bound like the keys it describes.
       attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
       status = SecItemAdd(attributes as CFDictionary, nil)
@@ -181,60 +207,117 @@ public class ReactNativeBiometricsImpl: NSObject {
     }
   }
 
-  /// Compares a record read from the Keychain copy with the current domain
-  /// state. Same decisions as hasBiometricDomainStateChanged.
-  private func isBiometricDomainStateStale(_ storedDomainState: Data) -> Bool {
+  /// Deletes the Keychain copy. If the delete fails, the copy is emptied
+  /// instead, which reads as "no record".
+  private func removeBiometricDomainStateKeychainCopy(for keyTag: String) {
+    let status = SecItemDelete(biometricDomainStateKeychainQuery(for: keyTag) as CFDictionary)
+    if status != errSecSuccess && status != errSecItemNotFound {
+      ReactNativeBiometricDebug.debugLog("Could not delete the enrollment record from the Keychain for keyTag \(keyTag): status \(status)")
+      writeBiometricDomainStateKeychainCopy(Data(), keyFingerprint: nil, for: keyTag)
+    }
+  }
+
+  /// SHA-256 of the public key, which identifies one generation of a key.
+  private func keyFingerprint(of keyRef: SecKey) -> Data? {
+    guard let publicKey = SecKeyCopyPublicKey(keyRef),
+          let publicKeyData = SecKeyCopyExternalRepresentation(publicKey, nil) as Data? else {
+      return nil
+    }
+    return Data(SHA256.hash(data: publicKeyData))
+  }
+
+  /// The fingerprint of the key under keyTag, or nil when the Keychain does not
+  /// hand out the key without authentication.
+  private func keyFingerprintWithoutInteraction(for keyTag: String) -> Data? {
+    var result: CFTypeRef?
+
+    var secureEnclaveQuery = createKeychainQuery(keyTag: keyTag, includeSecureEnclave: true, returnRef: true)
+    applyNoInteractionContext(&secureEnclaveQuery)
+    var status = SecItemCopyMatching(secureEnclaveQuery as CFDictionary, &result)
+
+    if status == errSecItemNotFound {
+      var regularQuery = createKeychainQuery(keyTag: keyTag, includeSecureEnclave: false, returnRef: true)
+      applyNoInteractionContext(&regularQuery)
+      status = SecItemCopyMatching(regularQuery as CFDictionary, &result)
+    }
+
+    guard status == errSecSuccess, let keyRef = result else {
+      return nil
+    }
+    // Force cast SecKey since conditional downcast to CoreFoundation types always succeeds
+    return keyFingerprint(of: keyRef as! SecKey)
+  }
+
+  /// Compares a recorded domain state with the current one, for isKeyValid().
+  /// Unlike hasBiometricDomainStateChanged, it does not answer "unchanged"
+  /// when the current enrollment cannot be read, for example during a
+  /// biometric lockout.
+  private func compareBiometricDomainState(_ storedDomainState: Data) -> BiometricEnrollmentCheck {
     let context = LAContext()
     var error: NSError?
 
-    let canEvaluate = context.canEvaluatePolicy(
-      .deviceOwnerAuthenticationWithBiometrics,
-      error: &error
-    )
-
-    if !canEvaluate {
-      switch error.flatMap({ LAError.Code(rawValue: $0.code) }) {
-      case .biometryNotEnrolled:
-        return true
-      default:
-        return false
+    guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
+      guard let laError = error as? LAError else {
+        return .unknown(.biometryNotAvailable)
       }
+      if laError.code == .biometryNotEnrolled {
+        return .changed
+      }
+      return .unknown(ReactNativeBiometricsError.fromLAError(laError))
     }
 
     guard let currentDomainState = context.evaluatedPolicyDomainState else {
-      return true
+      return .changed
     }
 
-    return storedDomainState != currentDomainState
+    return storedDomainState != currentDomainState ? .changed : .unchanged
   }
 
-  /// The enrollment check behind isKeyValid().
-  private func checkBiometricEnrollmentForKeyValidity(for keyTag: String) -> BiometricEnrollmentCheck {
+  /// The enrollment check behind isKeyValid(). currentKeyFingerprint is nil
+  /// when the Keychain did not hand out the key without authentication.
+  private func checkBiometricEnrollmentForKeyValidity(
+    for keyTag: String,
+    currentKeyFingerprint: Data?
+  ) -> BiometricEnrollmentCheck {
     if let storedDomainStateBase64 = UserDefaults.standard.string(
       forKey: biometricDomainStateStorageKey(for: keyTag)
     ),
     let storedDomainState = Data(base64Encoded: storedDomainStateBase64) {
-      // A record written by an earlier version of the library has no Keychain
-      // copy yet. Give it one, so that it survives a reinstall from now on.
+      // Keep the copy equal to the record. A record written by an earlier
+      // version of the library has no copy yet, and gets one here so that it
+      // survives a reinstall from now on.
       var copyMatches = false
-      if case .found(let copy) = biometricDomainStateKeychainCopy(for: keyTag) {
-        copyMatches = copy == storedDomainState
+      if case .found(let copiedDomainState, let recordedFingerprint) = biometricDomainStateKeychainCopy(for: keyTag) {
+        copyMatches = copiedDomainState == storedDomainState
+          && (currentKeyFingerprint == nil || recordedFingerprint == currentKeyFingerprint)
       }
       if !copyMatches {
-        writeBiometricDomainStateKeychainCopy(storedDomainState, for: keyTag)
+        writeBiometricDomainStateKeychainCopy(
+          storedDomainState,
+          keyFingerprint: currentKeyFingerprint,
+          for: keyTag
+        )
       }
 
-      return hasBiometricDomainStateChanged(for: keyTag) ? .changed : .unchanged
+      return compareBiometricDomainState(storedDomainState)
     }
 
     switch biometricDomainStateKeychainCopy(for: keyTag) {
-    case .found(let storedDomainState):
-      return isBiometricDomainStateStale(storedDomainState) ? .changed : .unchanged
+    case .found(let storedDomainState, let recordedFingerprint):
+      if let recordedFingerprint = recordedFingerprint,
+         let currentKeyFingerprint = currentKeyFingerprint,
+         recordedFingerprint != currentKeyFingerprint {
+        // The copy belongs to a key that this one replaced.
+        ReactNativeBiometricDebug.debugLog("Ignoring an enrollment record written for another key under keyTag \(keyTag)")
+        removeBiometricDomainStateKeychainCopy(for: keyTag)
+        return .unchanged
+      }
+      return compareBiometricDomainState(storedDomainState)
     case .none:
       // Keys that do not use .biometryCurrentSet have no record.
       return .unchanged
     case .unreadable(let status):
-      return .unknown(status)
+      return .unknown(ReactNativeBiometricsError.fromOSStatus(status))
     }
   }
 
@@ -814,7 +897,8 @@ public class ReactNativeBiometricsImpl: NSObject {
   /// key is bound to the enrolled biometric set (`.biometryCurrentSet`) and that
   /// set changed since the key was created. These are the two conditions the
   /// signing path checks before it prompts. Any other Keychain status rejects,
-  /// so the caller can retry instead of dropping the user's setup.
+  /// so the caller can retry instead of dropping the user's setup. So does an
+  /// enrolled set that cannot be read, for example during a biometric lockout.
   ///
   /// The enrolled set recorded at creation has a Keychain copy, so the check
   /// also works for a key left over from a previous install of the app. A key
@@ -850,16 +934,19 @@ public class ReactNativeBiometricsImpl: NSObject {
     case errSecSuccess, errSecInteractionNotAllowed:
       // errSecInteractionNotAllowed: the key exists, and the Keychain wants
       // authentication before it hands out a reference to it.
-      switch checkBiometricEnrollmentForKeyValidity(for: keyTag) {
+      // Force cast SecKey since conditional downcast to CoreFoundation types always succeeds
+      let currentKeyFingerprint = status == errSecSuccess
+        ? result.flatMap { keyFingerprint(of: $0 as! SecKey) }
+        : nil
+      switch checkBiometricEnrollmentForKeyValidity(for: keyTag, currentKeyFingerprint: currentKeyFingerprint) {
       case .changed:
         ReactNativeBiometricDebug.debugLog("isKeyValid - Biometric enrollment changed since the key was created")
         resolve(false)
       case .unchanged:
         ReactNativeBiometricDebug.debugLog("isKeyValid - Key is usable")
         resolve(true)
-      case .unknown(let recordStatus):
-        let biometricsError = ReactNativeBiometricsError.fromOSStatus(recordStatus)
-        ReactNativeBiometricDebug.debugLog("isKeyValid failed - Could not read the enrollment record: \(biometricsError.errorInfo.message)")
+      case .unknown(let biometricsError):
+        ReactNativeBiometricDebug.debugLog("isKeyValid failed - Could not compare the enrollment record: \(biometricsError.errorInfo.message)")
         handleError(biometricsError, reject: reject)
       }
     default:
