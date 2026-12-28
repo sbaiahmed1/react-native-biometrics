@@ -136,11 +136,21 @@ const isKeyValid = (keyAlias?: string): Promise<boolean> => {
 - Resolves `true` when the key can sign. A key that needs authentication for every signature counts as usable before the user authenticates.
 - Resolves `false` when no key exists for the alias.
 - Resolves `false` when the system has permanently invalidated the key. Such a key never works again, so create it again with `createKeys()`.
-- Rejects when the library can't read the state of the key, so that a temporary failure isn't reported as an invalid key. The code is `IS_KEY_VALID_ERROR` on Android and one of the [iOS Keychain status codes](./error-codes.md#ios-keychain-status-codes) on iOS. On iOS, a key created with `BiometricStrength.Strong` also rejects while the enrolled biometrics can't be read, for example with `BIOMETRY_LOCKOUT` after too many failed attempts.
+- Resolves `true` on iOS for an invalidated key when the library has no enrollment record for that key. The section on the enrollment record lists when that happens.
+- Rejects when the library can't read the state of the key, so that a temporary failure isn't reported as an invalid key. The code is `IS_KEY_VALID_ERROR` on Android and one of the [iOS Keychain status codes](./error-codes.md#ios-keychain-status-codes) on iOS. On iOS, a key that an enrollment change can invalidate also rejects while iOS can't report the enrolled biometrics, for example with `BIOMETRY_LOCKOUT` after too many failed attempts.
 
 The result describes the key at the time of the call. The key can change before the next call, so `signWithOptions()` can still fail afterward.
 
-On iOS, the library records the enrolled biometric set when it creates the key. It keeps that record in the Keychain next to the key, and both remain when the user reinstalls the app. A key created with an earlier version of the library gets its Keychain record the first time `isKeyValid()` checks it. If the user uninstalls the app before that, the record disappears, and `isKeyValid()` resolves `true` for that key even if biometric enrollment changed.
+**The enrollment record on iOS:**
+
+iOS doesn't report an invalidated key without a prompt. When the library creates a key that an enrollment change can invalidate, it records the enrolled biometric set, and `isKeyValid()` compares that record with the current set.
+
+The library keeps the record with the app's data, which an uninstall deletes. It also tries to save a copy in the Keychain, where the copy remains with the key when the user reinstalls the app. `isKeyValid()` saves the copy again whenever it's missing and the app's data still has the record.
+
+When no record remains, `isKeyValid()` can't detect the invalidated key and resolves `true`. Signing with that key still fails, so handle the error from `signWithOptions()` as well. A record is missing after a reinstall in these cases:
+
+- The library couldn't save the copy to the Keychain before the uninstall.
+- An earlier version of the library created the key, and `isKeyValid()` never checked it before the uninstall.
 
 **What invalidates a key:**
 
