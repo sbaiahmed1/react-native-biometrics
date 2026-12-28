@@ -136,9 +136,11 @@ const isKeyValid = (keyAlias?: string): Promise<boolean> => {
 - Resolves `true` when the key can sign. A key that needs authentication for every signature counts as usable before the user authenticates.
 - Resolves `false` when no key exists for the alias.
 - Resolves `false` when the system has permanently invalidated the key. Such a key never works again, so create it again with `createKeys()`.
-- Rejects when the library can't read the state of the key, so it never reports a temporary failure as an invalid key. The code is `IS_KEY_VALID_ERROR` on Android and one of the [iOS Keychain status codes](./error-codes.md#ios-keychain-status-codes) on iOS.
+- Rejects when the library can't read the state of the key, so that a temporary failure isn't reported as an invalid key. The code is `IS_KEY_VALID_ERROR` on Android and one of the [iOS Keychain status codes](./error-codes.md#ios-keychain-status-codes) on iOS.
 
 The result describes the key at the time of the call. The key can change before the next call, so `signWithOptions()` can still fail afterward.
+
+On iOS, the library records the enrolled biometric set in the app's preferences when it creates the key. Uninstalling the app removes that record but keeps the key in the Keychain. After a reinstall, `isKeyValid()` therefore resolves `true` for a key from the previous install, even if biometric enrollment changed while the app was uninstalled and iOS has invalidated the key.
 
 **What invalidates a key:**
 

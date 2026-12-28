@@ -710,12 +710,10 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
       val keyStore = KeyStore.getInstance("AndroidKeyStore")
       keyStore.load(null)
 
-      if (!keyStore.containsAlias(actualKeyAlias)) {
-        debugLog("isKeyValid - No key found with alias '$actualKeyAlias'")
-        promise.resolve(false)
-        return
-      }
-
+      // containsAlias() is not asked first. It answers false for any Keystore
+      // error, not only for a missing alias, so a temporary failure would be
+      // reported as an invalid key. getKey() returns null for a missing alias
+      // and throws for every other failure.
       val key = try {
         keyStore.getKey(actualKeyAlias, null)
       } catch (e: UnrecoverableKeyException) {
@@ -727,7 +725,7 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
         return
       }
 
-      // null: the entry was removed after containsAlias, or holds only a certificate.
+      // null: the alias has no entry, or holds only a certificate.
       if (key !is java.security.PrivateKey) {
         debugLog("isKeyValid - No private key under alias '$actualKeyAlias'")
         promise.resolve(false)

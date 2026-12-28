@@ -412,7 +412,9 @@ export function keyExists(keyAlias?: string): Promise<boolean> {
  * key as invalid.
  *
  * The result only tells which UI to show: the key state can change before the
- * next call, so the signing call still has to handle errors.
+ * next call, so the signing call still has to handle errors. On iOS, a key
+ * left over from a previous install of the app resolves `true` even if
+ * biometric enrollment changed while the app was uninstalled.
  *
  * @example
  * const usable = await isKeyValid('example-sign-in');
