@@ -147,10 +147,11 @@ iOS doesn't report an invalidated key without a prompt. When the library creates
 
 The library keeps the record with the app's data, which an uninstall deletes. It also tries to save a copy in the Keychain, where the copy remains with the key when the user reinstalls the app. `isKeyValid()` saves the copy again whenever it's missing and the app's data still has the record.
 
-When no record remains, `isKeyValid()` can't detect the invalidated key and resolves `true`. Signing with that key still fails, so handle the error from `signWithOptions()` as well. A record is missing after a reinstall in these cases:
+Without a record, `isKeyValid()` can't detect the invalidated key and resolves `true`. Signing with that key still fails, so handle the error from `signWithOptions()` as well. A key has no record in these cases:
 
-- The library couldn't save the copy to the Keychain before the uninstall.
-- An earlier version of the library created the key, and `isKeyValid()` never checked it before the uninstall.
+- iOS couldn't report the enrolled biometrics when the library created the key. That key has no record from the start, so a reinstall isn't needed for this case.
+- The user reinstalled the app, and the library couldn't save the copy to the Keychain before the uninstall.
+- The user reinstalled the app, and an earlier version of the library created the key. `isKeyValid()` never checked that key before the uninstall.
 
 **What invalidates a key:**
 
