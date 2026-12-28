@@ -115,7 +115,7 @@ interface BiometricChangeEvent {
 - `STATE_CHANGED`: General state change
 
 :::note Android
-Android reports enrollment only as enrolled or not enrolled. Adding another fingerprint to a device that already has one does not emit an event. See the [platform limitations](../guides/biometric-change-detection.md) in the guide.
+Android reports enrollment only as enrolled or not enrolled. Adding another fingerprint to a device that already has one does not emit an event. It does invalidate biometric-only keys, and [`isKeyValid()`](./key-management.md#iskeyvalid) detects that without a prompt. See the [platform limitations](../guides/biometric-change-detection.md) in the guide.
 :::
 
 **Complete Example:**

@@ -6,7 +6,7 @@ Error codes are platform-specific. iOS and Android often use different names for
 
 ## How codes are returned
 
-- **Rejected promise, code in `error.code`:** `simplePrompt()`, `authenticateWithOptions()`, `createKeys()`, `createKeysWithOptions()`, `deleteKeys()`, `getPublicKey()`, `getAllKeys()` and `configureKeyAlias()`.
+- **Rejected promise, code in `error.code`:** `simplePrompt()`, `authenticateWithOptions()`, `createKeys()`, `createKeysWithOptions()`, `deleteKeys()`, `getPublicKey()`, `isKeyValid()`, `getAllKeys()` and `configureKeyAlias()`.
 - **Resolved result, code in `result.errorCode`:** `isSensorAvailable()` (with `available: false`), `signWithOptions()`, `verifyKeySignature()` and `sign()` (with `success: false`), and `getKeyAttributes()` on iOS.
 
 `validateKeyIntegrity()` and `validateSignature()` report failures only as an `error` message, without a code.
@@ -117,7 +117,7 @@ On iOS, `signWithOptions()`, `verifyKeySignature()` and `sign()` reject with `DA
 
 ## Key management codes
 
-`createKeys()`, `createKeysWithOptions()`, `deleteKeys()`, `getPublicKey()`, `getAllKeys()` and `configureKeyAlias()` reject with these codes.
+`createKeys()`, `createKeysWithOptions()`, `deleteKeys()`, `getPublicKey()`, `isKeyValid()`, `getAllKeys()` and `configureKeyAlias()` reject with these codes.
 
 | Code | Description | Platform |
 |------|-------------|----------|
@@ -126,6 +126,7 @@ On iOS, `signWithOptions()`, `verifyKeySignature()` and `sign()` reject with `DA
 | `CREATE_KEYS_ERROR` | Key creation failed: invalid key type or biometric strength, `allowDeviceCredentials` below API 30, no enrolled biometric, or a Keystore error. | Android |
 | `DELETE_KEYS_ERROR` | Key deletion failed or could not be verified. | Android |
 | `GET_PUBLIC_KEY_ERROR` | Reading the public key failed. | Android |
+| `IS_KEY_VALID_ERROR` | `isKeyValid()`: the Keystore could not report the state of the key. The key may still be valid, so retry later. | Android |
 | `GET_ALL_KEYS_ERROR` | Listing keys failed. | Android |
 | `INVALID_KEY_ALIAS` | `configureKeyAlias()` was called with an empty alias. | Android |
 | `INVALID_PARAMETERS` | `createKeys()`: unsupported key type or biometric strength. | iOS |
@@ -142,7 +143,7 @@ On iOS, `signWithOptions()`, `verifyKeySignature()` and `sign()` reject with `DA
 
 ## iOS Keychain status codes
 
-When a Keychain call fails, iOS maps the status to one of these codes. `deleteKeys()`, `getPublicKey()` and `getAllKeys()` reject with them; `signWithOptions()`, `verifyKeySignature()`, `sign()` and `getKeyAttributes()` return them in `errorCode`.
+When a Keychain call fails, iOS maps the status to one of these codes. `deleteKeys()`, `getPublicKey()`, `isKeyValid()` and `getAllKeys()` reject with them; `signWithOptions()`, `verifyKeySignature()`, `sign()` and `getKeyAttributes()` return them in `errorCode`.
 
 | Code | Description | Platform |
 |------|-------------|----------|

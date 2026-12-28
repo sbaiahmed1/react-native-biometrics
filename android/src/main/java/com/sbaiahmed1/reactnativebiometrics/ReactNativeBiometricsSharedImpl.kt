@@ -51,6 +51,10 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
 
     // Lets StrongBox finish tearing down the dropped operation before the second prompt begins a new one.
     const val REPROMPT_DELAY_MS = 500L
+
+    // Message of the UnrecoverableKeyException that KeyStore.getKey() throws for a
+    // permanently invalidated key (AndroidKeyStoreProvider.loadAndroidKeyStoreKeyFromKeystore).
+    const val KEY_INVALIDATED_ON_LOAD_MESSAGE = "User changed or deleted their auth credentials"
   }
 
   // Data class for biometric state tracking
@@ -685,6 +689,104 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
     } catch (e: Exception) {
       debugLog("getPublicKey failed - Unexpected error: ${e.message}")
       promise.reject("GET_PUBLIC_KEY_ERROR", "Failed to get public key: ${e.message}", e)
+    }
+  }
+
+  /**
+   * Reports whether the key can still sign, without showing a prompt. It runs
+   * the steps the prompting sign path runs before BiometricPrompt opens:
+   * load the key and prepare a signing operation. Nothing is signed, and no
+   * key is created, replaced or deleted.
+   *
+   * Resolves false only when recreating the key is the fix: the alias holds no
+   * private key, or Keystore reports the key permanently invalidated. Callers
+   * drop the user's biometric setup on false, so every other failure rejects
+   * with IS_KEY_VALID_ERROR and the caller can retry.
+   */
+  fun isKeyValid(keyAlias: String?, promise: Promise) {
+    val actualKeyAlias = getKeyAlias(keyAlias)
+    debugLog("isKeyValid called with keyAlias: ${keyAlias ?: "default"}, using: $actualKeyAlias")
+    try {
+      val keyStore = KeyStore.getInstance("AndroidKeyStore")
+      keyStore.load(null)
+
+      if (!keyStore.containsAlias(actualKeyAlias)) {
+        debugLog("isKeyValid - No key found with alias '$actualKeyAlias'")
+        promise.resolve(false)
+        return
+      }
+
+      val key = try {
+        keyStore.getKey(actualKeyAlias, null)
+      } catch (e: UnrecoverableKeyException) {
+        if (!isKeyInvalidatedOnLoad(e)) {
+          throw e
+        }
+        debugLog("isKeyValid - Key '$actualKeyAlias' is permanently invalidated (reported when loading)")
+        promise.resolve(false)
+        return
+      }
+
+      // null: the entry was removed after containsAlias, or holds only a certificate.
+      if (key !is java.security.PrivateKey) {
+        debugLog("isKeyValid - No private key under alias '$actualKeyAlias'")
+        promise.resolve(false)
+        return
+      }
+
+      val signature = Signature.getInstance(BiometricUtils.getSignatureAlgorithm(key))
+      try {
+        // A key that needs authentication for every use gets its operation
+        // here and is only checked for authentication when it signs. Keystore
+        // compares the key's authenticator ids with the enrolled ones at this
+        // point, which is what reveals an invalidated key.
+        signature.initSign(key)
+      } catch (e: android.security.keystore.KeyPermanentlyInvalidatedException) {
+        debugLog("isKeyValid - Key '$actualKeyAlias' is permanently invalidated")
+        promise.resolve(false)
+        return
+      } catch (e: android.security.keystore.UserNotAuthenticatedException) {
+        // A key that stays unlocked for a period after authentication, with
+        // no recent authentication. It is intact.
+        debugLog("isKeyValid - Key '$actualKeyAlias' is usable once the user authenticates")
+        promise.resolve(true)
+        return
+      }
+      releaseSigningOperation(signature)
+
+      debugLog("isKeyValid - Key '$actualKeyAlias' is usable")
+      promise.resolve(true)
+    } catch (e: Exception) {
+      debugLog("isKeyValid failed - ${e.javaClass.simpleName}: ${e.message}")
+      promise.reject("IS_KEY_VALID_ERROR", "Failed to check key validity: ${e.message}", e)
+    }
+  }
+
+  /**
+   * Whether loading the key failed because Keystore invalidated it. The
+   * AndroidKeyStore provider rethrows its KeyPermanentlyInvalidatedException
+   * as an UnrecoverableKeyException that keeps only the message, so the
+   * message is the one thing that tells it apart from other load failures.
+   */
+  private fun isKeyInvalidatedOnLoad(error: UnrecoverableKeyException): Boolean {
+    return error.message == KEY_INVALIDATED_ON_LOAD_MESSAGE ||
+      generateSequence<Throwable>(error) { it.cause }.any {
+        it is android.security.keystore.KeyPermanentlyInvalidatedException
+      }
+  }
+
+  /**
+   * Ends the Keystore operation that initSign() began. Signature has no
+   * close(), and an abandoned operation holds one of the few Keystore
+   * operation slots until the object is garbage collected. Initializing again
+   * with no key makes the AndroidKeyStore provider abort the operation before
+   * it rejects the null key.
+   */
+  private fun releaseSigningOperation(signature: Signature) {
+    try {
+      signature.initSign(null)
+    } catch (e: Exception) {
+      // Expected: InvalidKeyException for the null key.
     }
   }
 

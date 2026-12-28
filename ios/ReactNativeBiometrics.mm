@@ -173,6 +173,13 @@ RCT_EXPORT_MODULE()
   [_impl getKeyAttributes:keyAlias resolver:resolve rejecter:reject];
 }
 
+- (void)isKeyValid:(NSString *_Nullable)keyAlias
+           resolve:(RCTPromiseResolveBlock)resolve
+            reject:(RCTPromiseRejectBlock)reject
+{
+  [_impl isKeyValid:keyAlias resolver:resolve rejecter:reject];
+}
+
 #pragma mark - Signing
 
 - (void)signData:(JS::NativeReactNativeBiometrics::SpecSignDataOptions &)options

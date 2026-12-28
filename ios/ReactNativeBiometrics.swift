@@ -671,6 +671,56 @@ public class ReactNativeBiometricsImpl: NSObject {
     resolve(["publicKey": publicKeyBase64, "keyType": isRSA ? "rsa2048" : "ec256"])
   }
 
+  /// Reports whether the key can still sign, without showing a prompt.
+  ///
+  /// Resolves false when the Keychain holds no key for the alias, or when the
+  /// key is bound to the enrolled biometric set (`.biometryCurrentSet`) and that
+  /// set changed since the key was created. These are the two conditions the
+  /// signing path checks before it prompts. Any other Keychain status rejects,
+  /// so the caller can retry instead of dropping the user's setup.
+  @objc
+  public func isKeyValid(_ keyAlias: NSString?,
+                    resolver resolve: @escaping PromiseResolveBlock,
+                    rejecter reject: @escaping PromiseRejectBlock) {
+    ReactNativeBiometricDebug.debugLog("isKeyValid called with keyAlias: \(keyAlias ?? "default")")
+
+    let keyTag = getKeyAlias(keyAlias as String?)
+
+    // Try to find the key - first with Secure Enclave (for EC keys), then without (for RSA keys)
+    var result: CFTypeRef?
+    var status: OSStatus
+
+    var secureEnclaveQuery = createKeychainQuery(keyTag: keyTag, includeSecureEnclave: true, returnRef: true)
+    applyNoInteractionContext(&secureEnclaveQuery)
+    status = SecItemCopyMatching(secureEnclaveQuery as CFDictionary, &result)
+
+    if status == errSecItemNotFound {
+      var regularQuery = createKeychainQuery(keyTag: keyTag, includeSecureEnclave: false, returnRef: true)
+      applyNoInteractionContext(&regularQuery)
+      status = SecItemCopyMatching(regularQuery as CFDictionary, &result)
+    }
+
+    switch status {
+    case errSecItemNotFound:
+      ReactNativeBiometricDebug.debugLog("isKeyValid - Key not found")
+      resolve(false)
+    case errSecSuccess, errSecInteractionNotAllowed:
+      // errSecInteractionNotAllowed: the key exists, and the Keychain wants
+      // authentication before it hands out a reference to it.
+      if hasBiometricDomainStateChanged(for: keyTag) {
+        ReactNativeBiometricDebug.debugLog("isKeyValid - Biometric enrollment changed since the key was created")
+        resolve(false)
+      } else {
+        ReactNativeBiometricDebug.debugLog("isKeyValid - Key is usable")
+        resolve(true)
+      }
+    default:
+      let biometricsError = ReactNativeBiometricsError.fromOSStatus(status)
+      ReactNativeBiometricDebug.debugLog("isKeyValid failed - \(biometricsError.errorInfo.message)")
+      handleError(biometricsError, reject: reject)
+    }
+  }
+
   @objc
   public func getAllKeys(_ customAlias: NSString?,
                   resolver resolve: @escaping PromiseResolveBlock,
