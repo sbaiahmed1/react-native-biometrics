@@ -417,6 +417,7 @@ export function keyExists(keyAlias?: string): Promise<boolean> {
  * next call, so the signing call still has to handle errors. On iOS, a key
  * bound to the enrolled biometrics resolves `true` even after an enrollment
  * change when the library has no enrollment record for it. That can happen
+ * for a key created while iOS could not report the enrolled biometrics, and
  * for a key left over from a previous install of the app: one created by an
  * earlier version of the library, or one whose record could not be saved to
  * the Keychain.
