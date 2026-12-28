@@ -48,6 +48,7 @@ public class ReactNativeBiometricsImpl: NSObject {
 
   private func clearStoredBiometricDomainState(for keyTag: String) {
     UserDefaults.standard.removeObject(forKey: biometricDomainStateStorageKey(for: keyTag))
+    SecItemDelete(biometricDomainStateKeychainQuery(for: keyTag) as CFDictionary)
   }
 
   private func persistCurrentBiometricDomainState(for keyTag: String) {
@@ -64,6 +65,7 @@ public class ReactNativeBiometricsImpl: NSObject {
       domainState.base64EncodedString(),
       forKey: biometricDomainStateStorageKey(for: keyTag)
     )
+    writeBiometricDomainStateKeychainCopy(domainState, for: keyTag)
   }
 
   private func hasBiometricDomainStateChanged(for keyTag: String) -> Bool {
@@ -99,6 +101,141 @@ public class ReactNativeBiometricsImpl: NSObject {
     }
 
     return storedDomainState != currentDomainState
+  }
+
+  // MARK: - Keychain copy of the enrollment record
+  //
+  // A key created with .biometryCurrentSet stops working when the enrolled
+  // biometric set changes, and the Keychain does not report that without a
+  // prompt. The domain state at creation is therefore recorded in UserDefaults
+  // and compared with the current one.
+  //
+  // An uninstall clears UserDefaults but keeps the key, which then has no
+  // record. The Keychain copy below stays with the key. Only isKeyValid() uses
+  // it, and it decides the result only when UserDefaults has no record. The
+  // signing path and validateKeyIntegrity() read UserDefaults alone, as before.
+
+  private enum BiometricDomainStateCopy {
+    case found(Data)
+    case none
+    /// The Keychain could not say whether a copy exists.
+    case unreadable(OSStatus)
+  }
+
+  private enum BiometricEnrollmentCheck {
+    case unchanged
+    case changed
+    /// The record could not be read, so the answer is not known.
+    case unknown(OSStatus)
+  }
+
+  private func biometricDomainStateKeychainQuery(for keyTag: String) -> [String: Any] {
+    return [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "ReactNativeBiometricsDomainState",
+      kSecAttrAccount as String: keyTag
+    ]
+  }
+
+  private func biometricDomainStateKeychainCopy(for keyTag: String) -> BiometricDomainStateCopy {
+    var query = biometricDomainStateKeychainQuery(for: keyTag)
+    query[kSecReturnData as String] = true
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+
+    var result: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &result)
+
+    switch status {
+    case errSecSuccess:
+      guard let domainState = result as? Data else {
+        return .unreadable(errSecDecode)
+      }
+      return .found(domainState)
+    case errSecItemNotFound:
+      return .none
+    default:
+      return .unreadable(status)
+    }
+  }
+
+  /// Writes the Keychain copy of the record. A failure is only logged: the
+  /// UserDefaults record still covers this install, and key creation must not
+  /// fail because of the copy.
+  private func writeBiometricDomainStateKeychainCopy(_ domainState: Data, for keyTag: String) {
+    let query = biometricDomainStateKeychainQuery(for: keyTag)
+    var status = SecItemUpdate(
+      query as CFDictionary,
+      [kSecValueData as String: domainState] as CFDictionary
+    )
+
+    if status == errSecItemNotFound {
+      var attributes = query
+      attributes[kSecValueData as String] = domainState
+      // Not a secret, and device-bound like the keys it describes.
+      attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+      status = SecItemAdd(attributes as CFDictionary, nil)
+    }
+
+    if status != errSecSuccess {
+      ReactNativeBiometricDebug.debugLog("Could not write the enrollment record to the Keychain for keyTag \(keyTag): status \(status)")
+    }
+  }
+
+  /// Compares a record read from the Keychain copy with the current domain
+  /// state. Same decisions as hasBiometricDomainStateChanged.
+  private func isBiometricDomainStateStale(_ storedDomainState: Data) -> Bool {
+    let context = LAContext()
+    var error: NSError?
+
+    let canEvaluate = context.canEvaluatePolicy(
+      .deviceOwnerAuthenticationWithBiometrics,
+      error: &error
+    )
+
+    if !canEvaluate {
+      switch error.flatMap({ LAError.Code(rawValue: $0.code) }) {
+      case .biometryNotEnrolled:
+        return true
+      default:
+        return false
+      }
+    }
+
+    guard let currentDomainState = context.evaluatedPolicyDomainState else {
+      return true
+    }
+
+    return storedDomainState != currentDomainState
+  }
+
+  /// The enrollment check behind isKeyValid().
+  private func checkBiometricEnrollmentForKeyValidity(for keyTag: String) -> BiometricEnrollmentCheck {
+    if let storedDomainStateBase64 = UserDefaults.standard.string(
+      forKey: biometricDomainStateStorageKey(for: keyTag)
+    ),
+    let storedDomainState = Data(base64Encoded: storedDomainStateBase64) {
+      // A record written by an earlier version of the library has no Keychain
+      // copy yet. Give it one, so that it survives a reinstall from now on.
+      var copyMatches = false
+      if case .found(let copy) = biometricDomainStateKeychainCopy(for: keyTag) {
+        copyMatches = copy == storedDomainState
+      }
+      if !copyMatches {
+        writeBiometricDomainStateKeychainCopy(storedDomainState, for: keyTag)
+      }
+
+      return hasBiometricDomainStateChanged(for: keyTag) ? .changed : .unchanged
+    }
+
+    switch biometricDomainStateKeychainCopy(for: keyTag) {
+    case .found(let storedDomainState):
+      return isBiometricDomainStateStale(storedDomainState) ? .changed : .unchanged
+    case .none:
+      // Keys that do not use .biometryCurrentSet have no record.
+      return .unchanged
+    case .unreadable(let status):
+      return .unknown(status)
+    }
   }
 
   // MARK: - Biometric Change Detection Control
@@ -679,9 +816,11 @@ public class ReactNativeBiometricsImpl: NSObject {
   /// signing path checks before it prompts. Any other Keychain status rejects,
   /// so the caller can retry instead of dropping the user's setup.
   ///
-  /// The enrolled set recorded at creation lives in UserDefaults, which an
-  /// uninstall clears while the Keychain keeps the key. A key left over from a
-  /// previous install therefore resolves true even if enrollment changed.
+  /// The enrolled set recorded at creation has a Keychain copy, so the check
+  /// also works for a key left over from a previous install of the app. A key
+  /// whose record was only ever in UserDefaults, written by an earlier version
+  /// of the library and never checked here, loses it on uninstall and then
+  /// resolves true.
   @objc
   public func isKeyValid(_ keyAlias: NSString?,
                     resolver resolve: @escaping PromiseResolveBlock,
@@ -711,12 +850,17 @@ public class ReactNativeBiometricsImpl: NSObject {
     case errSecSuccess, errSecInteractionNotAllowed:
       // errSecInteractionNotAllowed: the key exists, and the Keychain wants
       // authentication before it hands out a reference to it.
-      if hasBiometricDomainStateChanged(for: keyTag) {
+      switch checkBiometricEnrollmentForKeyValidity(for: keyTag) {
+      case .changed:
         ReactNativeBiometricDebug.debugLog("isKeyValid - Biometric enrollment changed since the key was created")
         resolve(false)
-      } else {
+      case .unchanged:
         ReactNativeBiometricDebug.debugLog("isKeyValid - Key is usable")
         resolve(true)
+      case .unknown(let recordStatus):
+        let biometricsError = ReactNativeBiometricsError.fromOSStatus(recordStatus)
+        ReactNativeBiometricDebug.debugLog("isKeyValid failed - Could not read the enrollment record: \(biometricsError.errorInfo.message)")
+        handleError(biometricsError, reject: reject)
       }
     default:
       let biometricsError = ReactNativeBiometricsError.fromOSStatus(status)

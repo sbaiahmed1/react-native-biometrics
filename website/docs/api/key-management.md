@@ -140,7 +140,7 @@ const isKeyValid = (keyAlias?: string): Promise<boolean> => {
 
 The result describes the key at the time of the call. The key can change before the next call, so `signWithOptions()` can still fail afterward.
 
-On iOS, the library records the enrolled biometric set in the app's preferences when it creates the key. Uninstalling the app removes that record but keeps the key in the Keychain. After a reinstall, `isKeyValid()` therefore resolves `true` for a key from the previous install, even if biometric enrollment changed while the app was uninstalled and iOS has invalidated the key.
+On iOS, the library records the enrolled biometric set when it creates the key. It keeps that record in the Keychain next to the key, and both remain when the user reinstalls the app. A key created with an earlier version of the library gets its Keychain record the first time `isKeyValid()` checks it. If the user uninstalls the app before that, the record disappears, and `isKeyValid()` resolves `true` for that key even if biometric enrollment changed.
 
 **What invalidates a key:**
 
