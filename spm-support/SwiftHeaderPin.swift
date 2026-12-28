@@ -37,5 +37,6 @@ private let _swiftHeaderSelectors: [Selector] = [
   #selector(ReactNativeBiometricsImpl.validateSignature(_:data:signature:resolver:rejecter:)),
   #selector(ReactNativeBiometricsImpl.sha256(_:inputEncoding:resolver:rejecter:)),
   #selector(ReactNativeBiometricsImpl.getKeyAttributes(_:resolver:rejecter:)),
+  #selector(ReactNativeBiometricsImpl.isKeyValid(_:resolver:rejecter:)),
   #selector(ReactNativeBiometricsImpl.getDeviceIntegrityStatus(_:rejecter:)),
 ]

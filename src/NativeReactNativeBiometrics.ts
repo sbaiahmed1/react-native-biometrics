@@ -190,6 +190,8 @@ export interface Spec extends TurboModule {
     };
     error?: string;
   }>;
+  // Resolves false for a missing or permanently invalidated key; never prompts.
+  isKeyValid(keyAlias?: string | null): Promise<boolean>;
   // Debugging utilities
   getDiagnosticInfo(): Promise<{
     platform: string;

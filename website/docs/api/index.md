@@ -27,6 +27,7 @@ Complete reference for every function exported by `@sbaiahmed1/react-native-biom
 | [`createKeys()`](./key-management.md#createkeys) | Generate cryptographic keys for biometric operations |
 | [`createKeysWithOptions()`](./key-management.md#createkeyswithoptions) | Options-object variant, including prompt-free keys |
 | [`keyExists()`](./key-management.md#keyexists) | Check whether a key exists without prompting |
+| [`isKeyValid()`](./key-management.md#iskeyvalid) | Check whether a key can still sign, without prompting |
 | [`getPublicKey()`](./key-management.md#getpublickey) | Retrieve the public key without prompting |
 | [`sign()`](./key-management.md#sign) | Sign data without any authentication prompt |
 | [`deleteKeys()`](./key-management.md#deletekeys) | Delete previously created keys |

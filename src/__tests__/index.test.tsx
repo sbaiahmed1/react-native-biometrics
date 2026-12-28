@@ -150,6 +150,7 @@ jest.mock('../NativeReactNativeBiometrics', () => ({
   getPublicKey: jest.fn(() =>
     Promise.resolve({ publicKey: 'mockSpkiKey', keyType: 'rsa2048' })
   ),
+  isKeyValid: jest.fn(() => Promise.resolve(true)),
   signData: jest.fn(() =>
     Promise.resolve({ success: true, signature: 'mockSig' })
   ),
@@ -201,6 +202,7 @@ const createMockNative = (overrides = {}) => ({
   getPublicKey: jest.fn(() =>
     Promise.resolve({ publicKey: 'mockSpkiKey', keyType: 'rsa2048' })
   ),
+  isKeyValid: jest.fn(() => Promise.resolve(true)),
   signData: jest.fn(() =>
     Promise.resolve({ success: true, signature: 'mockSig' })
   ),
@@ -1498,6 +1500,50 @@ describe('Non-Biometric Signing', () => {
       await expect(Biometrics.getPublicKey('missing')).rejects.toThrow(
         'Key not found'
       );
+    });
+  });
+
+  describe('isKeyValid', () => {
+    it('resolves true for a usable key', async () => {
+      NativeBiometrics.isKeyValid.mockResolvedValueOnce(true);
+      await expect(Biometrics.isKeyValid('testAlias')).resolves.toBe(true);
+      expect(NativeBiometrics.isKeyValid).toHaveBeenLastCalledWith('testAlias');
+    });
+
+    it('resolves false for a missing or invalidated key', async () => {
+      NativeBiometrics.isKeyValid.mockResolvedValueOnce(false);
+      await expect(Biometrics.isKeyValid('invalidated')).resolves.toBe(false);
+    });
+
+    it('uses the default alias when called without one', async () => {
+      await Biometrics.isKeyValid();
+      expect(NativeBiometrics.isKeyValid).toHaveBeenLastCalledWith(undefined);
+      // The argument is still passed: a TurboModule locates the promise
+      // callbacks after the arguments it received.
+      expect(NativeBiometrics.isKeyValid.mock.lastCall).toHaveLength(1);
+    });
+
+    it('normalizes an empty-string alias to undefined', async () => {
+      await Biometrics.isKeyValid('');
+      expect(NativeBiometrics.isKeyValid).toHaveBeenLastCalledWith(undefined);
+    });
+
+    it('rejects, rather than resolving false, when the state is unknown', async () => {
+      const error = Object.assign(new Error('Keystore unavailable'), {
+        code: 'IS_KEY_VALID_ERROR',
+      });
+      NativeBiometrics.isKeyValid.mockRejectedValueOnce(error);
+      await expect(Biometrics.isKeyValid('testAlias')).rejects.toMatchObject({
+        code: 'IS_KEY_VALID_ERROR',
+      });
+    });
+
+    it('does not call the existing key APIs', async () => {
+      NativeBiometrics.getKeyAttributes.mockClear();
+      NativeBiometrics.getPublicKey.mockClear();
+      await Biometrics.isKeyValid('testAlias');
+      expect(NativeBiometrics.getKeyAttributes).not.toHaveBeenCalled();
+      expect(NativeBiometrics.getPublicKey).not.toHaveBeenCalled();
     });
   });
 

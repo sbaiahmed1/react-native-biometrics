@@ -116,6 +116,52 @@ const keyExists = (keyAlias?: string): Promise<boolean> => {
 };
 ```
 
+A key that exists isn't always usable. On Android, `keyExists()` keeps returning `true` for a key that the system has invalidated. Use [`isKeyValid()`](#iskeyvalid) to detect that.
+
+## `isKeyValid()`
+
+Checks whether the key for the alias can still sign, without triggering any biometric prompt. It signs nothing, and it doesn't create, replace or delete a key.
+
+```typescript
+const isKeyValid = (keyAlias?: string): Promise<boolean> => {
+};
+```
+
+**Parameters:**
+
+- `keyAlias` (optional): Custom key identifier. If not provided, uses the configured default alias.
+
+**Result:**
+
+- Resolves `true` when the key can sign. A key that needs authentication for every signature counts as usable before the user authenticates.
+- Resolves `false` when no key exists for the alias.
+- Resolves `false` when the system has permanently invalidated the key. Such a key never works again, so create it again with `createKeys()`.
+- Rejects when the library can't read the state of the key, so it never reports a temporary failure as an invalid key. The code is `IS_KEY_VALID_ERROR` on Android and one of the [iOS Keychain status codes](./error-codes.md#ios-keychain-status-codes) on iOS.
+
+The result describes the key at the time of the call. The key can change before the next call, so `signWithOptions()` can still fail afterward.
+
+**What invalidates a key:**
+
+- Android invalidates a biometric-only key, which is the default, when the user enrolls a new biometric, such as another fingerprint, or removes every enrolled biometric.
+- Android invalidates a key created with `allowDeviceCredentials: true` only when the user removes the screen lock. Removing the screen lock also invalidates a biometric-only key.
+- iOS invalidates a key created with `biometricStrength: BiometricStrength.Strong` and without `allowDeviceCredentials` when the enrolled Face ID or Touch ID set changes. Other keys on iOS keep working when enrollment changes, so `isKeyValid()` returns the same result as `keyExists()` for them.
+- Biometric and screen lock changes don't invalidate a key created with `requireAuthentication: false`.
+
+**Example:**
+
+```javascript
+import { isKeyValid } from '@sbaiahmed1/react-native-biometrics';
+
+async function getSignInOption() {
+  try {
+    const usable = await isKeyValid('example-sign-in');
+    return usable ? 'offer-biometrics' : 'offer-setup';
+  } catch {
+    return 'retry-later';
+  }
+}
+```
+
 ## `getPublicKey()`
 
 Retrieves the public key without triggering any biometric prompt. Like the `publicKey` returned by `createKeys`, the result is base64-encoded **X.509 SubjectPublicKeyInfo DER on both platforms and for both key types**, so, once base64-decoded, it can be consumed directly by standard tooling (`openssl pkey -pubin -inform DER`). Rejects with `KEY_NOT_FOUND` if no key exists. On iOS, a biometric-gated key may reject with `KEY_REQUIRES_AUTHENTICATION` — the Keychain can refuse even a non-interactive lookup of an auth-bound key — so for those keys capture the `publicKey` returned by `createKeys` at creation time instead (Android is unaffected).

@@ -107,6 +107,11 @@ class ReactNativeBiometricsModule(reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
+  override fun isKeyValid(keyAlias: String?, promise: Promise) {
+    sharedImpl.isKeyValid(keyAlias, promise)
+  }
+
+  @ReactMethod
   override fun configureKeyAlias(keyAlias: String, promise: Promise) {
     sharedImpl.configureKeyAlias(keyAlias, promise)
   }

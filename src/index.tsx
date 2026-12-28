@@ -396,6 +396,35 @@ export function keyExists(keyAlias?: string): Promise<boolean> {
 }
 
 /**
+ * Checks whether the key for the given alias can still be used for signing,
+ * without triggering any biometric prompt.
+ *
+ * Resolves `true` for a usable key, including one that requires
+ * authentication for every signature and has not been unlocked yet. Resolves
+ * `false` when no key exists for the alias, or when the platform has
+ * permanently invalidated it, for example after a biometric enrollment change.
+ * Unlike {@link keyExists}, this detects a key whose alias survived the
+ * invalidation, so the app can stop offering biometric sign-in and ask the
+ * user to set it up again.
+ *
+ * Rejects when the state cannot be determined, with `IS_KEY_VALID_ERROR` on
+ * Android and a Keychain status code on iOS. Retry later and do not treat the
+ * key as invalid.
+ *
+ * The result only tells which UI to show: the key state can change before the
+ * next call, so the signing call still has to handle errors.
+ *
+ * @example
+ * const usable = await isKeyValid('example-sign-in');
+ * setSignInOption(usable ? 'offer-biometrics' : 'offer-setup');
+ */
+export function isKeyValid(keyAlias?: string): Promise<boolean> {
+  return logged('isKeyValid', { keyAlias }, () =>
+    ReactNativeBiometrics.isKeyValid(keyAlias || undefined)
+  );
+}
+
+/**
  * Retrieves the public key for the given alias without triggering any
  * biometric prompt.
  *
