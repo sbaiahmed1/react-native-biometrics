@@ -46,7 +46,7 @@ const { publicKey } = await createKeysWithOptions({
 | `biometricStrength` | Unset | **iOS:** `Strong` binds the key to the biometrics enrolled now, so a later enrollment invalidates it. Unset or `Weak` lets any biometric enrolled later use the key. **Android:** no effect; a protected key always needs Class 3. |
 | `allowDeviceCredentials` | `false` | `true` lets the device passcode unlock the key as well. Android needs API 30 or later, otherwise creation rejects. Such a key is not invalidated by an enrollment change on either platform, and on iOS `biometricStrength` is ignored for it. |
 | `failIfExists` | `false` | `true` rejects with `KEY_ALREADY_EXISTS` in place of replacing the key. |
-| `useStrongBox` | `true` | Android only. `false` skips StrongBox. The device's Keystore then decides where the key is kept, usually the TEE. Use it in two cases: on devices where signing fails with `KEY_USER_NOT_AUTHENTICATED` right after a successful prompt, and for a key that has to sign with SHA-512, which a StrongBox key cannot do. |
+| `useStrongBox` | `true` | Android only. `false` skips StrongBox. The device's Keystore then decides where the key is kept, usually the TEE. Use it in two cases: on devices where signing fails with `KEY_USER_NOT_AUTHENTICATED` right after a successful prompt, and for a prompt-free key (`requireAuthentication: false`) that has to sign with SHA-512 through `sign()`, which a StrongBox key cannot do. It gives a protected key nothing for SHA-512: `signWithOptions` has no `algorithm` option, and `sign()` refuses such a key. |
 
 Facts to design around:
 
