@@ -3,6 +3,10 @@ import ImageIO
 // encode <framesDir> <out.mp4> <fps> <count> [width height bitrate]
 let a = CommandLine.arguments
 let fps = Int32(a[3])!, count = Int(a[4])!
+func fail(_ message: String) -> Never {
+  FileHandle.standardError.write(Data("encode: \(message)\n".utf8))
+  exit(1)
+}
 func load(_ i: Int) -> CGImage {
   let url = URL(fileURLWithPath: "\(a[1])/\(String(format: "%05d", i)).png")
   return CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(url as CFURL, nil)!, 0, nil)!
@@ -19,9 +23,15 @@ let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
 let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
   kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h,
 ])
-writer.add(input); writer.startWriting(); writer.startSession(atSourceTime: .zero)
+writer.add(input)
+guard writer.startWriting() else { fail("could not start writing \(a[2]): \(String(describing: writer.error))") }
+writer.startSession(atSourceTime: .zero)
 for i in 0..<count {
-  while !input.isReadyForMoreMediaData { usleep(2000) }
+  // A writer that failed never becomes ready again, so check it while waiting.
+  while !input.isReadyForMoreMediaData {
+    guard writer.status == .writing else { fail("the writer stopped: \(String(describing: writer.error))") }
+    usleep(2000)
+  }
   var pb: CVPixelBuffer?
   CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &pb)
   CVPixelBufferLockBaseAddress(pb!, [])
@@ -29,10 +39,13 @@ for i in 0..<count {
   ctx.interpolationQuality = .high
   ctx.draw(load(i), in: CGRect(x: 0, y: 0, width: w, height: h))
   CVPixelBufferUnlockBaseAddress(pb!, [])
-  adaptor.append(pb!, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: fps))
+  guard adaptor.append(pb!, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: fps)) else {
+    fail("frame \(i) was not written: \(String(describing: writer.error))")
+  }
 }
 input.markAsFinished()
 let sem = DispatchSemaphore(value: 0)
 writer.finishWriting { sem.signal() }
 sem.wait()
-print(writer.status == .completed ? "encoded \(count) frames \(w)x\(h)" : "failed \(String(describing: writer.error))")
+guard writer.status == .completed else { fail("the file was not written: \(String(describing: writer.error))") }
+print("encoded \(count) frames \(w)x\(h)")
