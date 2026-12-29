@@ -166,25 +166,56 @@ const KEY_ALIAS = 'com.acme.wallet.approvals';
  */
 type Register = (spkiBase64: string, signature: string) => Promise<'stored' | 'refused'>;
 
+/** A registration the server has not answered yet. It holds no secret. */
+type Pending = { publicKey: string; signature: string };
+
+/** One record that survives a restart, kept in the app's own storage such as AsyncStorage. */
+export type PendingStore = {
+  read(): Promise<Pending | null>;
+  write(pending: Pending | null): Promise<void>;
+};
+
 // One enrollment at a time. A second one would replace the key of the first,
 // and the cleanup of the first would then delete the key of the second. With
-// several aliases, keep one flag for each.
+// several aliases, keep one flag and one record for each.
 let enrolling = false;
 
-/** `challenge` comes from the server and is single-use. */
-export async function enrollDevice(challenge: string, register: Register): Promise<void> {
+/**
+ * Enrolls this device, or finishes an enrollment whose registration got no
+ * answer. Call it at first setup, after 'enroll-again' and 'finish-enrollment',
+ * and at launch while the store holds a record.
+ * `getChallenge` asks the server for a fresh, single-use challenge. It is
+ * called only when a new key is made.
+ */
+export async function enrollDevice(
+  getChallenge: () => Promise<string>,
+  register: Register,
+  store: PendingStore
+): Promise<void> {
   if (enrolling) {
     throw new Error('An enrollment is already running');
   }
   enrolling = true;
   try {
-    await enroll(challenge, register);
+    // A registration without an answer comes first. The server may hold that
+    // key, so no new key replaces it before the server has answered.
+    const pending = (await store.read()) ?? (await createAndSign(await getChallenge(), store));
+    // The server verifies the signature with this key before it stores the key.
+    // When this rejects, no answer arrived: the record and the key stay, and
+    // the next call sends the same pair again.
+    const answer = await register(pending.publicKey, pending.signature);
+    if (answer === 'refused') {
+      await deleteKeys(KEY_ALIAS).catch(() => undefined);
+      await store.write(null);
+      throw new Error('The server refused the key');
+    }
+    await store.write(null);
   } finally {
     enrolling = false;
   }
 }
 
-async function enroll(challenge: string, register: Register): Promise<void> {
+async function createAndSign(challenge: string, store: PendingStore): Promise<Pending> {
   const sensor = await isSensorAvailable();
   // Android answers available:true for weak (Class 2) biometrics too, and
   // those cannot unlock a key. iOS leaves biometricStrength undefined.
@@ -192,15 +223,14 @@ async function enroll(challenge: string, register: Register): Promise<void> {
     throw new Error('Strong biometrics are not set up on this device');
   }
 
-  // Replaces any key already under the alias, so enroll only when there is no
-  // working key: at first setup, or after 'enroll-again'. No prompt is shown.
+  // Replaces any key already under the alias. No prompt is shown.
+  // Keep the public key: reading it back later can fail on iOS.
   const { publicKey } = await createKeysWithOptions({
     keyAlias: KEY_ALIAS,
     keyType: 'ec256', // the default differs per platform, so name it
     biometricStrength: BiometricStrength.Strong, // iOS: a new face or finger invalidates the key, as on Android
   });
 
-  let signature: string;
   try {
     // Prove that the app holds the key: sign the server's challenge.
     // This shows the biometric prompt once.
@@ -212,31 +242,14 @@ async function enroll(challenge: string, register: Register): Promise<void> {
     if (!proof.success || !proof.signature) {
       throw Object.assign(new Error('The new key was not confirmed'), { code: proof.errorCode });
     }
-    signature = proof.signature;
+    const pending = { publicKey, signature: proof.signature };
+    // Saved before the request, so that a restart can send the same pair again.
+    await store.write(pending);
+    return pending;
   } catch (error) {
     // Nothing was sent, so the server does not know this key.
     await deleteKeys(KEY_ALIAS).catch(() => undefined);
     throw error;
-  }
-
-  let answer: 'stored' | 'refused';
-  try {
-    // The server verifies the signature with this key before it stores the key.
-    // Keep the value: reading it back later can fail on iOS.
-    answer = await register(publicKey, signature);
-  } catch (cause) {
-    // No answer arrived, so the server may hold this key. Keep the key, and
-    // let the caller send the same pair again.
-    throw Object.assign(new Error('The registration got no answer'), {
-      code: 'REGISTRATION_UNKNOWN',
-      publicKey,
-      signature,
-      cause,
-    });
-  }
-  if (answer === 'refused') {
-    await deleteKeys(KEY_ALIAS).catch(() => undefined);
-    throw new Error('The server refused the new key');
   }
 }
 
@@ -244,11 +257,20 @@ export type Approval =
   | { status: 'signed'; signature: string }
   | { status: 'cancelled' }
   | { status: 'enroll-again' } // key missing or invalidated
+  | { status: 'finish-enrollment' } // a registration has no answer yet
   | { status: 'failed'; reason: BiometricFailure };
 
 /** `challenge` comes from the server and is single-use. */
-export async function approve(challenge: string, title: string): Promise<Approval> {
+export async function approve(
+  challenge: string,
+  title: string,
+  store: PendingStore
+): Promise<Approval> {
   try {
+    // The server may not know the key yet. enrollDevice settles that first.
+    if (await store.read()) {
+      return { status: 'finish-enrollment' };
+    }
     // Resolves with success:false on failure, including a cancelled prompt.
     const result = await signWithOptions({
       keyAlias: KEY_ALIAS,
@@ -279,9 +301,9 @@ export async function approve(challenge: string, title: string): Promise<Approva
 }
 ```
 
-On `enroll-again`, make the user sign in with their primary credential before a new key is registered. Otherwise whoever just added a fingerprint gets the approval right back.
+On `enroll-again`, make the user sign in with their primary credential before a new key is registered. Otherwise whoever just added a fingerprint gets the approval right back. On `finish-enrollment`, call `enrollDevice`: it sends the saved pair again and makes no new key.
 
-When `register` rejects, the server's answer did not arrive, and the server may have stored the key. The sample then keeps the key and throws `REGISTRATION_UNKNOWN` with the public key and the signature. Send that same pair again before anything else. For that to work the registration has to be idempotent on the server: a pair it has already stored answers `stored`, and does not fail because the challenge was used. Delete the key and enroll again only when the server answers `refused`.
+When `register` rejects, the server's answer did not arrive, and the server may have stored the key. The sample saved the public key and the signature before the request, so it keeps the key and leaves that record in the store. The next call of `enrollDevice`, in this run or after a restart, sends the same pair again and makes no new key until the server has answered. `approve` returns `finish-enrollment` while the record is there. For that to work the registration has to be idempotent on the server: a pair it has already stored answers `stored`, and does not fail because the challenge was used. A pair that arrives after its challenge expired answers `refused`. The sample then deletes the key, and setup can start again.
 
 The signed challenge at enrollment proves that the app holds the private key it registers. It does not show where the key is kept or what unlocks it, because the library has no key attestation. Accept a key only in a session that the primary credential opened.
 
