@@ -166,7 +166,8 @@ type Register = (spkiBase64: string, signature: string) => Promise<'stored' | 'r
 
 /**
  * What the app remembers about its key, in its own storage such as
- * AsyncStorage. It holds no secret, and it survives a restart.
+ * AsyncStorage. It holds no secret, and it survives a restart. A write that
+ * rejects may or may not have been saved: the code below relies on neither.
  */
 export type Enrollment =
   | { state: 'pending'; publicKey: string; signature: string } // sent, no answer yet
@@ -185,74 +186,73 @@ export type EnrollmentStore = {
  */
 export type ApprovalKey = { alias: string; store: EnrollmentStore };
 
-// One lane for each alias: the calls that wait, and the enrollment that waits
-// or runs. The keys of two accounts do not wait for each other.
-type Lane = { last: Promise<unknown>; enrollment?: Promise<void> };
-const lanes = new Map<string, Lane>();
-function laneOf(alias: string): Lane {
-  let lane = lanes.get(alias);
-  if (!lane) {
-    lane = { last: Promise.resolve() };
-    lanes.set(alias, lane);
-  }
-  return lane;
-}
+/** Asks the server for a fresh, single-use challenge. */
+type GetChallenge = () => Promise<string>;
 
-// One operation on a key at a time. An enrollment replaces the key, so an
-// approval that ran across one could sign with a key the server does not have.
-// Each call waits for the one before it on the same alias.
-function oneAtATime<T>(lane: Lane, task: () => Promise<T>): Promise<T> {
-  const run = lane.last.then(task);
-  lane.last = run.catch(() => undefined);
+// One operation at a time, for every alias: each call waits for the one before
+// it. An enrollment replaces a key, so an approval that ran across it could
+// sign with a key the server does not have. And two prompts must never be open
+// together: on Android the second can leave the promise of the first pending.
+// Put the other prompts of the app in this queue as well.
+let last: Promise<unknown> = Promise.resolve();
+export function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const run = last.then(task);
+  last = run.catch(() => undefined);
   return run;
 }
+
+// The enrollment of each alias that waits or runs. A second call for the same
+// alias joins it: one of its own would replace the key the server has just stored.
+const enrollments = new Map<string, Promise<void>>();
 
 /**
  * Enrolls this device, or finishes an enrollment whose registration got no
  * answer. Call it at first setup, after 'enroll-again' and 'finish-enrollment',
  * and at launch while the record is 'pending'.
- * `getChallenge` asks the server for a fresh, single-use challenge. It is
- * called only when a new key is made.
+ * `getChallenge` is called only when a new key is made.
  */
 export function enrollDevice(
   key: ApprovalKey,
-  getChallenge: () => Promise<string>,
+  getChallenge: GetChallenge,
   register: Register
 ): Promise<void> {
-  const lane = laneOf(key.alias);
-  // A second call for the same alias joins the enrollment that waits or runs.
-  // One of its own would replace the key the server has just stored.
-  lane.enrollment ??= oneAtATime(lane, async () => {
-    // A registration without an answer comes first. The server may hold that
-    // key, so no new key replaces it before the server has answered.
-    const saved = await key.store.read();
-    const pending =
-      saved?.state === 'pending' ? saved : await createAndSign(key, await getChallenge());
-    // The server verifies the signature with this key before it stores the key.
-    // When this rejects, no answer arrived: the record and the key stay, and
-    // the next call sends the same pair again.
-    const answer = await register(pending.publicKey, pending.signature);
-    if (answer === 'refused') {
-      // A deletion that fails rejects here. The record then stays 'pending',
-      // so the next call asks the server again and deletes again.
-      await deleteKeys(key.alias);
-      await key.store.write(null);
-      throw new Error('The server refused the key');
-    }
-    await key.store.write({ state: 'stored' });
-  }).finally(() => {
-    lane.enrollment = undefined;
-  });
-  return lane.enrollment;
+  let enrollment = enrollments.get(key.alias);
+  if (!enrollment) {
+    enrollment = oneAtATime(async () => {
+      // A registration without an answer comes first. The server may hold that
+      // key, so no new key replaces it before the server has answered.
+      const saved = await key.store.read();
+      const pending = saved?.state === 'pending' ? saved : await createAndSign(key, getChallenge);
+      // The server verifies the signature with this key before it stores the
+      // key. When this rejects, no answer arrived: the record and the key stay,
+      // and the next call sends the same pair again.
+      const answer = await register(pending.publicKey, pending.signature);
+      if (answer === 'refused') {
+        // A deletion that fails rejects here. The record then stays 'pending',
+        // so the next call asks the server again and deletes again.
+        await deleteKeys(key.alias);
+        await key.store.write(null);
+        throw new Error('The server refused the key');
+      }
+      await key.store.write({ state: 'stored' });
+    }).finally(() => {
+      enrollments.delete(key.alias);
+    });
+    enrollments.set(key.alias, enrollment);
+  }
+  return enrollment;
 }
 
-async function createAndSign(key: ApprovalKey, challenge: string): Promise<Pending> {
+async function createAndSign(key: ApprovalKey, getChallenge: GetChallenge): Promise<Pending> {
   const sensor = await isSensorAvailable();
   // Android answers available:true for weak (Class 2) biometrics too, and
   // those cannot unlock a key. iOS leaves biometricStrength undefined.
   if (!sensor.available || sensor.biometricStrength === BiometricStrength.Weak) {
     throw new Error('Strong biometrics are not set up on this device');
   }
+  // Asked for only now, so a device that cannot enroll uses no challenge, and
+  // before the key is replaced, so a request that fails changes nothing.
+  const challenge = await getChallenge();
 
   // The key under the alias is about to be replaced, so the record of the old
   // one goes first. approve() signs only while the record says 'stored'.
@@ -280,23 +280,32 @@ async function createAndSign(key: ApprovalKey, challenge: string): Promise<Pendi
     await key.store.write(pending);
     return pending;
   } catch (error) {
-    // Nothing was sent, so the server does not know this key. If the deletion
-    // fails as well, the key stays without a record, and approve() leaves it alone.
-    await deleteKeys(key.alias).catch(() => undefined);
+    // Nothing was sent, so the server does not know this key. The record goes
+    // before the key, because a 'pending' record must not outlive its key, and
+    // the write above may have been saved although it rejected. When the record
+    // cannot be cleared, the key stays for the pair that may be saved.
+    await key.store
+      .write(null)
+      .then(() => deleteKeys(key.alias))
+      .catch(() => undefined);
     throw error;
   }
 }
 
 export type Approval =
-  | { status: 'signed'; signature: string }
+  | { status: 'signed'; signature: string; challenge: string } // send both to the server
   | { status: 'cancelled' }
   | { status: 'enroll-again' } // no key the server stored, or the key is invalidated
   | { status: 'finish-enrollment' } // a registration has no answer yet
   | { status: 'failed'; reason: BiometricFailure };
 
-/** `challenge` comes from the server and is single-use. */
-export function approve(key: ApprovalKey, challenge: string, title: string): Promise<Approval> {
-  return oneAtATime(laneOf(key.alias), async () => {
+/** `getChallenge` is called after the wait in the queue, right before the prompt. */
+export function approve(
+  key: ApprovalKey,
+  getChallenge: GetChallenge,
+  title: string
+): Promise<Approval> {
+  return oneAtATime(async () => {
     try {
       // Sign only with a key the server has answered 'stored' for.
       const enrollment = await key.store.read();
@@ -306,6 +315,8 @@ export function approve(key: ApprovalKey, challenge: string, title: string): Pro
       if (!enrollment) {
         return { status: 'enroll-again' };
       }
+      // Asked for after the wait, so the challenge has not expired in the queue.
+      const challenge = await getChallenge();
       // Resolves with success:false on failure, including a cancelled prompt.
       const result = await signWithOptions({
         keyAlias: key.alias,
@@ -313,7 +324,7 @@ export function approve(key: ApprovalKey, challenge: string, title: string): Pro
         promptTitle: title, // never an empty string
       });
       if (result.success && result.signature) {
-        return { status: 'signed', signature: result.signature };
+        return { status: 'signed', signature: result.signature, challenge };
       }
       const reason = biometricFailure(result.errorCode);
       if (reason === 'cancelled') {
@@ -339,7 +350,7 @@ export function approve(key: ApprovalKey, challenge: string, title: string): Pro
 
 On `enroll-again`, make the user sign in with their primary credential before a new key is registered. Otherwise whoever just added a fingerprint gets the approval right back. On `finish-enrollment`, call `enrollDevice`: it sends the saved pair again and makes no new key.
 
-Enrollments and approvals of one alias run one after another: each call waits for the one before it, so an approval never signs while the key is being replaced. A call of `enrollDevice` while an enrollment of the same alias waits or runs joins that one, so a double tap makes one key and shows one prompt. Another alias has its own queue and its own record.
+Enrollments and approvals run one after another, for every alias: each call waits for the one before it. So an approval never signs while its key is being replaced, and two prompts are never open together. Put the other prompts of the app in the same queue, with `oneAtATime`. A call of `enrollDevice` while an enrollment of the same alias waits or runs joins that one, so a double tap makes one key and shows one prompt. Each alias has its own record, and each call asks the server for its challenge only when it is about to use it.
 
 The sample keeps one record for each key in the app's own storage. Before the request it saves the public key and the signature as `pending`, and when the server answers `stored` it saves that. `approve` signs only while the record says `stored`: with a `pending` record it returns `finish-enrollment`, and with no record `enroll-again`. So a key that the server refused, or that a failed cleanup left behind, is never used.
 
