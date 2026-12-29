@@ -37,10 +37,15 @@ let writer: AVAssetWriter
 do { writer = try AVAssetWriter(outputURL: part, fileType: .mp4) } catch {
   fail("could not create \(part.path): \(error.localizedDescription)")
 }
-let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+let settings: [String: Any] = [
   AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h,
   AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitrate, AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel],
-])
+]
+// Settings the writer cannot take would stop the tool without a message.
+guard writer.canApply(outputSettings: settings, forMediaType: .video) else {
+  fail("an MP4 cannot be \(w)x\(h) at \(bitrate) bits a second")
+}
+let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
 let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
   kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h,
 ])
@@ -57,13 +62,19 @@ for i in 0..<count {
   guard let pool = adaptor.pixelBufferPool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb) == kCVReturnSuccess,
     let buffer = pb
   else { fail("no picture buffer for frame \(i)") }
-  CVPixelBufferLockBaseAddress(buffer, [])
-  guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: w, height: h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) else {
+  // Without the lock and the address, the frame would be drawn nowhere and
+  // the film would hold an empty picture.
+  guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess,
+    let base = CVPixelBufferGetBaseAddress(buffer)
+  else { fail("could not open the picture buffer of frame \(i)") }
+  guard let ctx = CGContext(data: base, width: w, height: h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) else {
     fail("could not draw frame \(i) at \(w)x\(h)")
   }
   ctx.interpolationQuality = .high
   ctx.draw(load(i), in: CGRect(x: 0, y: 0, width: w, height: h))
-  CVPixelBufferUnlockBaseAddress(buffer, [])
+  guard CVPixelBufferUnlockBaseAddress(buffer, []) == kCVReturnSuccess else {
+    fail("could not close the picture buffer of frame \(i)")
+  }
   guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: fps)) else {
     fail("frame \(i) was not written: \(String(describing: writer.error))")
   }
