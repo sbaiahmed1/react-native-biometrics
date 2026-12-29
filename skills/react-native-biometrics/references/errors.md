@@ -13,7 +13,7 @@
 
 | Function | Failure arrives as | Notes |
 |---|---|---|
-| `simplePrompt`, `authenticateWithOptions` | Rejection, `error.code` | They resolve only with `{ success: true }`. The `error` and `errorCode` fields on the result type are never filled. |
+| `simplePrompt`, `authenticateWithOptions` | Rejection, `error.code` | They resolve only on success, with `success: true`. `authenticateWithOptions` can add `authType`, and on Android `fallbackUsed` and `biometricStrength`. The `error` and `errorCode` fields on the result type are never filled. |
 | `createKeys`, `createKeysWithOptions` | Rejection, `error.code` | `KEY_ALREADY_EXISTS` on both platforms, only with `failIfExists: true`. Without it, a key that is already under the alias is replaced. Android uses `CREATE_KEYS_ERROR` for every other creation failure; the message says which. |
 | `deleteKeys` | Rejection, `error.code` | Resolves `{ success: true }` also when there was no key. It never resolves `success: false`. |
 | `getPublicKey` | Rejection, `error.code` | `KEY_NOT_FOUND` on both. iOS: `KEY_REQUIRES_AUTHENTICATION` for a protected key. |
@@ -37,13 +37,15 @@
 | The system dismissed it (app went to the background) | `SYSTEM_CANCEL` | `SYSTEM_CANCELED` | |
 | The user tapped the fallback button | `USER_FALLBACK` | | |
 | The prompt timed out | | `BIOMETRIC_TIMEOUT` | |
-| Too many failed attempts | `BIOMETRY_LOCKOUT` | `BIOMETRIC_LOCKOUT`, `BIOMETRIC_LOCKOUT_PERMANENT` | |
-| Nothing enrolled | `BIOMETRY_NOT_ENROLLED` | `NO_BIOMETRICS_ENROLLED` from `authenticateWithOptions`. Signing reports `SIGNATURE_CREATION_FAILED` when removing the biometrics invalidated the key, and otherwise `BIOMETRIC_NOT_AVAILABLE` from its check before the prompt. `simplePrompt` asks for the device credential instead. | `BiometricErrorNoneEnrolled` |
-| No sensor, or it cannot be used now | `BIOMETRY_NOT_AVAILABLE` | `NO_BIOMETRIC_HARDWARE`, `BIOMETRIC_UNAVAILABLE`; from signing also `BIOMETRIC_NOT_AVAILABLE`, for any failed check before the prompt | `BiometricErrorNoHardware`, `BiometricErrorHwUnavailable`, `BiometricErrorSecurityUpdateRequired`, `BiometricErrorUnsupported`, `BiometricStatusUnknown` |
-| No device passcode or screen lock | `PASSCODE_NOT_SET` | `NO_DEVICE_CREDENTIAL` | read `isDeviceSecure` |
+| Too many failed attempts | `BIOMETRY_LOCKOUT` from `isSensorAvailable`, and from a prompt when the lockout starts while it is open. A prompt asked for during a lockout rejects with `BIOMETRY_NOT_AVAILABLE`. | `BIOMETRIC_LOCKOUT`, `BIOMETRIC_LOCKOUT_PERMANENT` | |
+| Nothing enrolled | `BIOMETRY_NOT_ENROLLED` from `isSensorAvailable`. A prompt rejects with `BIOMETRY_NOT_AVAILABLE`. | `NO_BIOMETRICS_ENROLLED` from `authenticateWithOptions`. Signing reports `SIGNATURE_CREATION_FAILED` when removing the biometrics invalidated the key, and otherwise `BIOMETRIC_NOT_AVAILABLE` from its check before the prompt. `simplePrompt` asks for the device credential instead. | `BiometricErrorNoneEnrolled` |
+| No sensor, or it cannot be used now | `BIOMETRY_NOT_AVAILABLE`. From a prompt it is the code for every reason the prompt cannot start. | `NO_BIOMETRIC_HARDWARE`, `BIOMETRIC_UNAVAILABLE`; from signing also `BIOMETRIC_NOT_AVAILABLE`, for any failed check before the prompt | `BiometricErrorNoHardware`, `BiometricErrorHwUnavailable`, `BiometricErrorSecurityUpdateRequired`, `BiometricErrorUnsupported`, `BiometricStatusUnknown` |
+| No device passcode or screen lock | `PASSCODE_NOT_SET` from `isSensorAvailable`. A prompt rejects with `BIOMETRY_NOT_AVAILABLE`. | `NO_DEVICE_CREDENTIAL` | read `isDeviceSecure` |
 | No screen to show the prompt on | | `ACTIVITY_ERROR` (`simplePrompt`), `NO_ACTIVITY` (`authenticateWithOptions`), `ACTIVITY_NOT_AVAILABLE` (signing) | |
 | The face or finger did not match | `AUTHENTICATION_FAILED` | none: the prompt stays open for another try | |
 | Anything else | `UNKNOWN_ERROR` | `BIOMETRIC_ERROR`, `PROMPT_ERROR` | |
+
+iOS never sends `TOUCH_ID_NOT_AVAILABLE`, `TOUCH_ID_NOT_ENROLLED` or `TOUCH_ID_LOCKOUT`, although the native source names them. A Touch ID device reports the `BIOMETRY_…` codes of the table, so the helper below has no case for the three.
 
 The complete list for every function: https://sbaiahmed1.github.io/react-native-biometrics/docs/api/error-codes
 
