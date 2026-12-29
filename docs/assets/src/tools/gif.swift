@@ -14,15 +14,22 @@ let a = CommandLine.arguments
 guard a.count == 9 || a.count == 10, let fps = Double(a[3]), let width = Int(a[4]),
   let start = Double(a[5]), let end = Double(a[6]), let cropTop = Double(a[7]), let cropBottom = Double(a[8]),
   let shift = a.count == 10 ? Double(a[9]) : 0,
-  fps > 0, width > 0, start >= 0, end > start, cropTop >= 0, cropBottom >= 0, cropTop + cropBottom < 1, shift >= 0
+  fps.isFinite, start.isFinite, end.isFinite, shift.isFinite, cropTop.isFinite, cropBottom.isFinite,
+  fps > 0, width > 0, width <= 16_384, start >= 0, end > start, cropTop >= 0, cropBottom >= 0,
+  cropTop + cropBottom < 1, shift >= 0
 else { fail("usage: gif <in.mp4> <out.gif> <fps> <width> <start> <end> <cropTop 0-1> <cropBottom 0-1> [shift]") }
 let asset = AVURLAsset(url: URL(fileURLWithPath: a[1]))
 let gen = AVAssetImageGenerator(asset: asset)
 gen.appliesPreferredTrackTransform = true
 gen.requestedTimeToleranceBefore = .zero
 gen.requestedTimeToleranceAfter = .zero
-let count = Int((end - start) * fps)
-guard count > 0 else { fail("no frame between \(start) s and \(end) s at \(fps) frames a second") }
+// The number of frames is checked as a decimal number first: one that is too
+// large to be a whole number would stop the tool without a message.
+let wanted = ((end - start) * fps).rounded(.down)
+guard wanted >= 1, wanted <= 100_000 else {
+  fail("\(start) s to \(end) s at \(fps) frames a second gives \(wanted) frames: a GIF takes 1 to 100000")
+}
+let count = Int(wanted)
 let out = URL(fileURLWithPath: a[2])
 let part = out.deletingPathExtension().appendingPathExtension("part.gif")
 try? FileManager.default.removeItem(at: part)

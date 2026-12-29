@@ -21,9 +21,18 @@ const option = (name, fallback) => {
 const [width, height] = option('size', '1920x1080').split('x').map(Number);
 const fps = Number(option('fps', '30'));
 const [page, captures, out, ...preview] = args;
-if (!page || !captures || !out) {
-  console.error('Usage: node render.mjs <page.html> <captures folder> <output folder> [--size WxH] [--fps N] [times...]');
+const usage = (problem) => {
+  console.error(`${problem}\nUsage: node render.mjs <page.html> <captures folder> <output folder> [--size WxH] [--fps N] [times...]`);
   process.exit(1);
+};
+if (!page || !captures || !out) usage('The page, the captures folder and the output folder are needed.');
+// A number that is not one would give a film of no frames, which looks like
+// a render that worked.
+const whole = (value) => Number.isInteger(value) && value > 0 && value <= 16384;
+if (!whole(width) || !whole(height)) usage('--size takes a width and a height in pixels, such as 1920x1080.');
+if (!Number.isFinite(fps) || fps < 1 || fps > 240) usage('--fps takes a number of frames a second, from 1 to 240.');
+if (preview.some((time) => time.trim() === '' || !Number.isFinite(Number(time)) || Number(time) < 0)) {
+  usage('Each time of a preview is a number of seconds, such as 1.5.');
 }
 
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -126,11 +135,14 @@ try {
   await new Promise((done) => setTimeout(done, 1500));
   const { result } = await send('Runtime.evaluate', { expression: 'window.DURATION', returnByValue: true });
   const duration = result.result.value;
-  if (typeof duration !== 'number') throw new Error('The page does not define window.DURATION');
+  if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) {
+    throw new Error('The page does not define window.DURATION as a number of seconds');
+  }
 
   const times = preview.length
     ? preview.map(Number)
     : Array.from({ length: Math.round(duration * fps) }, (_, frame) => frame / fps);
+  if (!times.length) throw new Error(`${duration} s at ${fps} frames a second gives no frame`);
   for (const [index, time] of times.entries()) {
     const drawn = await send('Runtime.evaluate', { expression: `setTime(${time})`, awaitPromise: true });
     if (drawn.result?.exceptionDetails) throw new Error(JSON.stringify(drawn.result.exceptionDetails).slice(0, 600));

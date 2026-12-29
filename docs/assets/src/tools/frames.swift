@@ -8,13 +8,19 @@ func fail(_ message: String) -> Never {
 }
 let a = CommandLine.arguments
 guard a.count == 7, let fps = Double(a[3]), let width = Int(a[4]), let start = Double(a[5]), let end = Double(a[6]),
-  fps > 0, width > 0, start >= 0, end > start
+  fps.isFinite, start.isFinite, end.isFinite, fps > 0, width > 0, width <= 16_384, start >= 0, end > start
 else { fail("usage: frames <in.mp4> <outdir> <fps> <width> <start> <end>") }
 let gen = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: a[1])))
 gen.appliesPreferredTrackTransform = true
 gen.requestedTimeToleranceBefore = .zero
 gen.requestedTimeToleranceAfter = .zero
-let count = Int((end - start) * fps)
+// The number of frames is checked as a decimal number first: one that is too
+// large to be a whole number would stop the tool without a message.
+let wanted = ((end - start) * fps).rounded(.down)
+guard wanted >= 1, wanted <= 1_000_000 else {
+  fail("\(start) s to \(end) s at \(fps) frames a second gives \(wanted) frames: it takes 1 to 1000000")
+}
+let count = Int(wanted)
 for i in 0..<count {
   let t = CMTime(seconds: start + Double(i) / fps, preferredTimescale: 600)
   // A missing frame would leave a hole in the film, so it stops the tool.
