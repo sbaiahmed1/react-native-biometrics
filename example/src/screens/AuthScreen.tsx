@@ -146,20 +146,26 @@ export default function AuthScreen() {
   // Android the simple prompt asks for strong biometrics. Without them it
   // shows the screen lock instead, together with weak biometrics before
   // Android 11.
+  // Which of the two it shows depends on the sensor, so while the sensor
+  // is not read the controls name neither.
   const strong = sensor?.available && sensor.biometricStrength === 'strong';
-  const ways: 'biometric' | 'lock' | 'both' = chosen.takesPasscode
+  const ways: 'biometric' | 'lock' | 'both' | 'unknown' = chosen.takesPasscode
     ? 'both'
-    : Platform.OS === 'android' && prompt === 'simple' && sensor && !strong
-      ? Number(Platform.Version) >= 30
-        ? 'lock'
-        : 'both'
+    : Platform.OS === 'android' && prompt === 'simple' && !strong
+      ? !sensor
+        ? 'unknown'
+        : Number(Platform.Version) >= 30
+          ? 'lock'
+          : 'both'
       : 'biometric';
   const asks =
     ways === 'both'
       ? `Ask for ${biometry} or ${LOCK}`
       : ways === 'lock'
         ? `Ask for the ${LOCK}`
-        : `Ask for ${biometry}`;
+        : ways === 'unknown'
+          ? 'Ask to authenticate'
+          : `Ask for ${biometry}`;
 
   const through = answer?.success
     ? method(answer, answered, biometry)

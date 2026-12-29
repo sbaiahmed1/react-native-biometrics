@@ -20,15 +20,15 @@ const BIOMETRY_NAMES: Record<string, string> = {
 
 // What the library hears on each platform. iOS reports any change to the
 // enrolled faces or fingerprints. Android reports biometrics being set up
-// or removed, and not one more fingerprint next to the first.
+// or removed, and not one more face or fingerprint next to the first.
 const HEARS =
   Platform.OS === 'ios'
     ? 'Hear when someone adds or removes a face or a fingerprint, so you can ask the user to sign in again.'
-    : 'Hear when biometrics are set up or removed on the device, so you can ask the user to sign in again. Android does not report one more fingerprint next to the first.';
+    : 'Hear when biometrics are set up or removed on the device, so you can ask the user to sign in again. Android does not report one more face or fingerprint next to the first.';
 const TRY =
   Platform.OS === 'ios'
     ? 'change the enrolled biometrics in Settings'
-    : 'add the first fingerprint or remove the last one in Settings';
+    : 'set up biometrics, or remove them all, in Settings';
 
 /** A change in plain words, as the list and the console show it. */
 const describe = (event: BiometricChangeEvent) =>
@@ -172,7 +172,7 @@ export default function ChangesScreen() {
             : listening
               ? [
                   { fact: 'Nothing has changed yet.' },
-                  ` To hear one, ${TRY}, then come back to this app.`,
+                  ` ${TRY.charAt(0).toUpperCase()}${TRY.slice(1)}, then come back to this app.`,
                 ]
               : [{ fact: 'Not listening.' }, ` Start, then ${TRY}.`]
         }
