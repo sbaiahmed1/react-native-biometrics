@@ -185,6 +185,22 @@ To sign without a prompt, create the key with
 [Non-biometric signing](https://sbaiahmed1.github.io/react-native-biometrics/docs/usage/non-biometric-signing)
 has the details.
 
+## Agent skill
+
+The package includes an [agent skill](https://agentskills.io): instructions that a coding agent, such as Claude Code, Cursor or Codex, loads when it works with this library. The skill covers which calls reject and which resolve, where iOS and Android behave differently, and how a server verifies a signature.
+
+Install the skill from this repository:
+
+```bash
+npx skills add sbaiahmed1/react-native-biometrics
+```
+
+Or link the copy inside the installed package, which then updates with the package:
+
+```bash
+npx skills sync
+```
+
 ## Documentation
 
 The [documentation site](https://sbaiahmed1.github.io/react-native-biometrics/)
