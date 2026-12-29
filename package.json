@@ -43,6 +43,7 @@
     "cpp",
     "app.plugin.js",
     "plugin/build/**",
+    "skills",
     "*.podspec",
     "react-native.config.js",
     "!ios/build",
