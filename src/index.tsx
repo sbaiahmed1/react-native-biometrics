@@ -19,8 +19,7 @@ function isDev(): boolean {
 
 /**
  * Runs a native call with the library's standard logging. Logging only
- * happens in development builds, so it compiles out of release bundles,
- * where this is just `call()`.
+ * happens in development builds. In a release build this is just `call()`.
  */
 function logged<T>(
   context: string,
@@ -67,6 +66,12 @@ export function isSensorAvailable(options?: {
   );
 }
 
+/**
+ * Shows the authentication prompt with `promptMessage`.
+ *
+ * The promise resolves with `success: true`. It rejects when authentication
+ * fails or the user cancels, and `error.code` holds the reason.
+ */
 export function simplePrompt(
   promptMessage: string,
   options?: { biometricStrength?: BiometricStrength }
@@ -81,6 +86,12 @@ export function simplePrompt(
 export { AuthType, BiometricStrength, BiometryTypes } from './types';
 export type { BiometryType } from './types';
 
+/**
+ * Shows the authentication prompt with the given options.
+ *
+ * The promise resolves with `success: true`. It rejects when authentication
+ * fails or the user cancels, and `error.code` holds the reason.
+ */
 export function authenticateWithOptions(
   options: BiometricAuthOptions
 ): Promise<BiometricAuthResult> {
@@ -134,13 +145,13 @@ export function createKeys(
  * key requires user authentication.
  *
  * With `requireAuthentication: false` the key can sign without any biometric
- * or device-credential prompt (see {@link sign}), while the private key still
- * never leaves the Android Keystore / iOS Keychain (Secure Enclave for EC
- * keys on device). Defaults preserve the behavior of {@link createKeys}:
- * keys are biometric-gated.
+ * or device-credential prompt (see {@link sign}). The library has no function
+ * that returns a private key. Android Keystore keys and iOS Secure Enclave
+ * keys (EC keys on a device) cannot be exported from the hardware. Defaults
+ * preserve the behavior of {@link createKeys}: keys are biometric-gated.
  *
  * @example
- * // Hardware-backed key usable without a biometric prompt
+ * // Key usable without a biometric prompt
  * const { publicKey } = await createKeysWithOptions({
  *   keyAlias: 'server-auth-key',
  *   keyType: 'rsa2048',
@@ -205,6 +216,12 @@ export function deleteKeys(keyAlias?: string): Promise<KeyDeletionResult> {
   );
 }
 
+/**
+ * Tests the key under the alias: it makes a test signature and verifies it,
+ * so a key that requires authentication shows a prompt. For a check without
+ * a prompt, use {@link keyExists} or {@link isKeyValid}. The promise also
+ * resolves when the test fails: the key passed only when `valid === true`.
+ */
 export function validateKeyIntegrity(
   keyAlias?: string
 ): Promise<KeyIntegrityResult> {
@@ -213,6 +230,12 @@ export function validateKeyIntegrity(
   );
 }
 
+/**
+ * Signs `data` with the key under the alias. Despite its name, it creates a
+ * signature and does not verify one: {@link validateSignature} checks one. A
+ * key that requires authentication shows a prompt, and a failure resolves
+ * with `success: false` and an `errorCode`.
+ */
 export function verifyKeySignature(
   keyAlias: string = '',
   data: string,
@@ -238,19 +261,21 @@ export function verifyKeySignature(
 /**
  * Signs data with biometric authentication using advanced options.
  * This method provides more control over the authentication process,
- * including the ability to disable device credential fallback.
+ * including the ability to disable device credential fallback on Android.
  *
  * @param options - Signature options including keyAlias, data, prompt settings, and security options
- * @returns Promise with signature result
+ * @returns Promise with signature result. A failure, including a cancelled
+ * prompt, resolves with `success: false` and an `errorCode`.
  *
  * @example
- * // Require biometrics only (no PIN/pattern fallback)
+ * // Android: the prompt does not offer the PIN, pattern or password.
+ * // iOS ignores disableDeviceFallback: allowDeviceCredentials, set when the
+ * // key is created, decides whether the passcode can unlock the key.
  * const result = await signWithOptions({
  *   keyAlias: 'my_key',
  *   data: 'data to sign',
  *   promptTitle: 'Sign Transaction',
  *   disableDeviceFallback: true,
- *   biometricStrength: 'strong'
  * });
  */
 export function signWithOptions(
@@ -331,7 +356,8 @@ export function signWithOptions(
  * const result = await sign({
  *   keyAlias: 'server-auth-key',
  *   data: payload,
- *   algorithm: SignatureAlgorithm.SHA512withRSA,
+ *   // Optional; this is the default for an RSA key.
+ *   algorithm: SignatureAlgorithm.SHA256withRSA,
  * });
  */
 export function sign(options: SignOptions): Promise<SignatureResult> {
@@ -350,6 +376,11 @@ export function sign(options: SignOptions): Promise<SignatureResult> {
   );
 }
 
+/**
+ * Checks `signature` against `data` on the device, with the public key of the
+ * key stored under `keyAlias`. Pass the alias of the key. The check reads
+ * `data` as UTF-8 text and uses SHA-256.
+ */
 export function validateSignature(
   keyAlias: string = '',
   data: string,
@@ -468,6 +499,10 @@ export function getDefaultKeyAlias(): Promise<string> {
   );
 }
 
+/**
+ * Returns the key stored under one alias: `customAlias`, or the default alias
+ * when it is omitted. It does not list every key the app has.
+ */
 export function getAllKeys(customAlias?: string): Promise<GetAllKeysResult> {
   return logged('getAllKeys', { customAlias }, () =>
     ReactNativeBiometrics.getAllKeys(customAlias)
@@ -509,7 +544,10 @@ export type BiometricConfig = {
   keyPrefix?: string;
 };
 
-// Initialize library with configuration
+/**
+ * Sets the default key alias when `config.keyAlias` is given, like
+ * {@link configureKeyAlias}. It reads `keyAlias` only.
+ */
 export function configure(config: BiometricConfig): Promise<void> {
   const { keyAlias } = config;
   if (keyAlias) {
@@ -528,6 +566,10 @@ export type BiometricSensorInfo = {
   biometryType?: BiometryType;
   error?: string;
   errorCode?: string;
+  /**
+   * Set on Android when the library used weak biometrics because strong ones
+   * could not be used.
+   */
   fallbackUsed?: boolean;
   biometricStrength?: BiometricStrength;
   isDeviceSecure: boolean;
@@ -545,10 +587,22 @@ export type BiometricAuthOptions = {
   returnAuthType?: boolean;
 };
 
+/**
+ * Result of {@link simplePrompt} and {@link authenticateWithOptions}.
+ *
+ * The promise resolves with `success: true`. It rejects when authentication
+ * fails or the user cancels, and `error.code` holds the reason.
+ */
 export type BiometricAuthResult = {
   success: boolean;
+  /** Not set: a failure rejects the promise. */
   error?: string;
+  /** Not set: a failure rejects the promise, and `error.code` has the code. */
   errorCode?: string;
+  /**
+   * Set on Android when the library used weak biometrics because strong ones
+   * could not be used.
+   */
   fallbackUsed?: boolean;
   biometricStrength?: BiometricStrength;
   authType?: AuthType;
@@ -571,12 +625,17 @@ export type CreateKeysOptions = {
    * When true (default), using the private key requires user authentication —
    * the existing biometric-gated behavior. When false, the key is created
    * without any user-authentication requirement so {@link sign} works without
-   * a prompt. The private key remains non-exportable in the Keystore/Keychain
-   * and is hardware-backed where supported (Android TEE/StrongBox, iOS Secure
+   * a prompt. The library has no function that returns a private key. The key
+   * is hardware-backed where supported (Android TEE/StrongBox, iOS Secure
    * Enclave for EC keys; iOS RSA keys reside in the regular Keychain).
    */
   requireAuthentication?: boolean;
-  /** Ignored when requireAuthentication is false. (Android only) */
+  /**
+   * Has an effect on iOS only: with `BiometricStrength.Strong`, a later change
+   * to the enrolled biometrics invalidates the key. Android does not use it
+   * for keys. Ignored when requireAuthentication is false or
+   * allowDeviceCredentials is true.
+   */
   biometricStrength?: BiometricStrength;
   /** Ignored when requireAuthentication is false. */
   allowDeviceCredentials?: boolean;
@@ -604,6 +663,7 @@ export type PublicKeyResult = {
   keyType?: string;
 };
 
+/** Result of {@link deleteKeys}, which resolves only with `success: true`. */
 export type KeyDeletionResult = {
   success: boolean;
 };
@@ -642,7 +702,7 @@ export type SignatureResult = {
 export enum InputEncoding {
   /** Data is a UTF-8 string (default) */
   UTF8 = 'utf8',
-  /** Data is base64-encoded binary - use for WebAuthn challenges or other binary data */
+  /** Data is binary, encoded as standard base64 */
   Base64 = 'base64',
 }
 
@@ -691,24 +751,30 @@ export type SignatureOptions = {
   /**
    * Encoding of the input data. Use InputEncoding enum.
    * - InputEncoding.UTF8 (default): Data is treated as a UTF-8 string
-   * - InputEncoding.Base64: Data is decoded from base64 before signing
+   * - InputEncoding.Base64: Data is decoded from standard base64 before signing
    *
-   * Use InputEncoding.Base64 for WebAuthn challenges or other binary data.
+   * Use InputEncoding.Base64 for binary data.
    * This avoids double-encoding when your challenge is already bytes.
    *
    * @example
-   * // For WebAuthn with binary challenge
+   * // For a binary challenge held as standard base64
    * signWithOptions({
    *   data: base64Challenge,
    *   inputEncoding: InputEncoding.Base64
    * })
    */
   inputEncoding?: InputEncoding;
-  /** Title for the biometric prompt */
+  /**
+   * Title for the biometric prompt. On iOS it is the reason text of the
+   * system prompt.
+   */
   promptTitle?: string;
-  /** Subtitle for the biometric prompt */
+  /** Subtitle for the biometric prompt. Android only: iOS ignores it. */
   promptSubtitle?: string;
-  /** Text for the cancel button */
+  /**
+   * Text for the cancel button. Android ignores it when the prompt offers the
+   * device credentials. An iOS device uses it only when promptTitle is set.
+   */
   cancelButtonText?: string;
   /**
    * Biometric strength requirement (Android only).
@@ -724,14 +790,18 @@ export type SignatureOptions = {
    */
   biometricStrength?: BiometricStrength;
   /**
-   * When true, prevents fallback to device credentials (PIN/pattern/password).
-   * If biometrics are not available and this is true, the operation will fail.
-   * This is useful for high-security operations that require biometric-only authentication.
-   * (Android only - iOS Secure Enclave keys already enforce biometrics by default)
+   * Android only. When true, the prompt for this signature does not offer the
+   * device credentials (PIN/pattern/password). If biometrics are not available
+   * and this is true, the call resolves with `success: false`.
+   *
+   * iOS ignores this option. On iOS, whether the passcode can unlock a key is
+   * fixed when the key is created, by `allowDeviceCredentials`.
    */
   disableDeviceFallback?: boolean;
   /**
-   * When true, includes authType in the result indicating how the user authenticated.
+   * When true, includes authType in the result. On Android it reports the
+   * method the user used. On iOS it reports the biometric type of the device,
+   * not the method used.
    * See AuthType enum for possible values.
    */
   returnAuthType?: boolean;
@@ -837,6 +907,9 @@ export type { BiometricChangeEvent };
 /**
  * Subscribes to biometric change events.
  *
+ * Subscribing alone delivers nothing. Call
+ * {@link startBiometricChangeDetection} too.
+ *
  * @param callback - Function to be called when biometric changes are detected
  * @returns EventSubscription that can be used to unsubscribe
  */
@@ -878,7 +951,9 @@ export function unsubscribeFromBiometricChanges(
 
 /**
  * Starts biometric change detection.
- * This will begin monitoring for changes in biometric enrollment.
+ * The library compares the current state with a state it holds in memory,
+ * each time the app returns to the foreground. A change made while the app
+ * was not running is not reported.
  *
  * @returns Promise that resolves when detection is started
  */

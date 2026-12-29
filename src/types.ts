@@ -20,7 +20,9 @@ export const BiometryTypes = {
  * The kind of biometry reported by `isSensorAvailable`.
  *
  * Android reports 'Biometrics' for any available sensor; 'FaceID', 'TouchID'
- * and 'OpticID' are iOS values. 'None' and 'Unknown' mean no usable sensor.
+ * and 'OpticID' are iOS values. When no sensor can be used, iOS reports
+ * 'None' and Android leaves `biometryType` out. `isSensorAvailable` never
+ * reports 'Unknown'.
  */
 export type BiometryType = (typeof BiometryTypes)[keyof typeof BiometryTypes];
 
