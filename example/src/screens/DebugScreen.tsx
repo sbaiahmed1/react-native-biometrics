@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import {
   configureLogger,
   getDeviceIntegrityStatus,
@@ -30,8 +30,61 @@ const CHECKS: [keyof BiometricTestResult['results'], string][] = [
   ['canAuthenticate', 'Can authenticate'],
   ['hardwareDetected', 'Hardware detected'],
   ['hasEnrolledBiometrics', 'Biometrics enrolled'],
-  ['secureHardware', 'Secure hardware'],
+  // iOS answers yes for secure hardware without checking anything, so it
+  // is no check there and is not counted. Android answers whether the
+  // sensor needs no security update, which is what the row is named for.
+  ...(Platform.OS === 'android'
+    ? ([['secureHardware', 'Sensor security update']] as [
+        keyof BiometricTestResult['results'],
+        string,
+      ][])
+    : []),
 ];
+
+type Checks = BiometricTestResult['results'];
+
+/**
+ * What a check of the self-test shows about the device, in words. Some of
+ * its values do not establish the fact they are named for, and those read
+ * "Unknown" or say what was not checked.
+ */
+const shown = (key: keyof Checks, results: Checks) => {
+  const word = (fact: boolean | undefined) =>
+    fact === undefined ? 'Unknown' : fact ? 'Yes' : 'No';
+  switch (key) {
+    case 'hasEnrolledBiometrics':
+      // Android answers yes for every state but "none enrolled", also with
+      // no hardware. iOS repeats the sensor check, which fails for other
+      // reasons too. A sensor that can be used does have something
+      // enrolled, and Android's no is the one sure no.
+      return word(
+        results.sensorAvailable
+          ? true
+          : Platform.OS === 'android' && !results.hasEnrolledBiometrics
+            ? false
+            : undefined
+      );
+    case 'hardwareDetected':
+      // Android answers yes for every state but "no hardware", so there a
+      // yes counts only with a sensor that works or with nothing enrolled.
+      return word(
+        !results.hardwareDetected
+          ? false
+          : Platform.OS === 'ios' ||
+              results.sensorAvailable ||
+              !results.hasEnrolledBiometrics
+            ? true
+            : undefined
+      );
+    case 'secureHardware':
+      // Android answers whether the sensor needs no security update, and
+      // no also when that could not be read. It does not say which
+      // hardware is there.
+      return results.secureHardware ? 'Not needed' : 'Needed, or not read';
+    default:
+      return word(results[key]);
+  }
+};
 
 export default function DebugScreen({
   onPlayShowreel,
@@ -99,7 +152,9 @@ export default function DebugScreen({
             ? allPassed && test.success
               ? 'Every check passed on this device.'
               : `${plural(CHECKS.length - passed, 'check')} did not pass, with ${plural(test.errors.length, 'error')} and ${plural(test.warnings.length, 'warning')}. The console lists them.`
-            : 'The self-test checks the sensor, the hardware, the enrollment and the secure hardware. It shows no prompt.'
+            : Platform.OS === 'android'
+              ? 'The self-test checks the sensor, the hardware, the enrollment and whether the sensor needs a security update. It shows no prompt.'
+              : 'The self-test checks the sensor, the hardware and the enrollment. It shows no prompt.'
         }
       >
         <Pill
@@ -135,7 +190,7 @@ export default function DebugScreen({
             <Fact
               key={key}
               label={label}
-              value={test.results[key] ? 'Yes' : 'No'}
+              value={shown(key, test.results)}
               danger={!test.results[key]}
             />
           ))}

@@ -20,11 +20,13 @@ const BIOMETRY_NAMES: Record<string, string> = {
 
 // What the library hears on each platform. iOS reports any change to the
 // enrolled faces or fingerprints. Android reports biometrics being set up
-// or removed, and not one more face or fingerprint next to the first.
+// or removed, and not one more face or fingerprint next to the first. It
+// also counts the keys of the app, so a key made or deleted there arrives
+// as an enrollment change.
 const HEARS =
   Platform.OS === 'ios'
     ? 'Hear when someone adds or removes a face or a fingerprint, so you can ask the user to sign in again.'
-    : 'Hear when biometrics are set up or removed on the device, so you can ask the user to sign in again. Android does not report one more face or fingerprint next to the first.';
+    : 'Hear when biometrics are set up or removed on the device, so you can ask the user to sign in again. Android does not report one more face or fingerprint next to the first. It does report a key of this app being made or deleted, as an enrollment change.';
 const TRY =
   Platform.OS === 'ios'
     ? 'change the enrolled biometrics in Settings'
@@ -35,8 +37,14 @@ const describe = (event: BiometricChangeEvent) =>
   ({
     BIOMETRIC_ENABLED: 'Biometrics turned on',
     BIOMETRIC_DISABLED: 'Biometrics turned off',
-    ENROLLMENT_CHANGED: 'Enrollment changed',
-    HARDWARE_UNAVAILABLE: 'Sensor unavailable',
+    // On Android this is also a change in the number of the app's keys.
+    ENROLLMENT_CHANGED:
+      Platform.OS === 'android'
+        ? 'Enrollment or keys changed'
+        : 'Enrollment changed',
+    // Both platforms send this when the kind of biometry changed, with the
+    // sensor as available as before.
+    HARDWARE_UNAVAILABLE: 'Biometric hardware changed',
     STATE_CHANGED: 'State changed',
   })[event.changeType];
 
