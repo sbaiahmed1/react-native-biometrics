@@ -17,7 +17,7 @@ import {
   validateSignature,
   verifyKeySignature,
 } from '@sbaiahmed1/react-native-biometrics';
-import { useResults } from '../results';
+import { useResults, type Outcome } from '../results';
 import { space } from '../theme';
 import {
   Card,
@@ -65,18 +65,15 @@ const keyName = (key: CardKey) =>
 
 /**
  * Whether a key exists under an alias: true, false, or undefined when it
- * could not be read. keyExists() answers no for a key that can't be read,
- * so getKeyAttributes() is asked too: it says when a read failed.
+ * could not be read. keyExists() is getKeyAttributes() with only its
+ * `exists` field, so it answers no for a key that can't be read. This asks
+ * getKeyAttributes() itself, once, and keeps its `error`.
  */
-const scanAlias = async (item: string) => {
-  const [exists, read] = await Promise.all([
-    keyExists(item).catch(() => undefined),
-    getKeyAttributes(item).catch(() => undefined),
-  ]);
-  if (exists || read?.exists) return true;
-  if (exists === undefined || !read || read.error) return undefined;
-  return false;
-};
+const scanAlias = (item: string) =>
+  getKeyAttributes(item).then(
+    (read) => (read.exists ? true : read.error ? undefined : false),
+    () => undefined
+  );
 
 const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -100,7 +97,11 @@ export default function KeysScreen({
     state: 'absent',
   });
   // The latest signatures, kept in refs so a chain of steps sees them at once.
-  const signature = useRef('');
+  const signature = useRef<{
+    alias: string;
+    payload: string;
+    value: string;
+  } | null>(null);
   const noAuthSignature = useRef<{
     value: string;
     algorithm: SignatureAlgorithm;
@@ -123,18 +124,15 @@ export default function KeysScreen({
     const read = ++reads.current;
     const fallback = await getDefaultKeyAlias();
     const current = forAlias || fallback;
-    // keyExists() answers yes or no. getKeyAttributes() also says when the
-    // key could not be read, and that must not show as "No key": creating a
-    // key under an alias replaces the one that is there.
-    const [exists, found] = await Promise.all([
-      keyExists(current).catch(() => false),
-      getKeyAttributes(current).catch((error: unknown) => ({
-        exists: false,
-        attributes: undefined,
-        error: String(error),
-      })),
-    ]);
-    const present = exists || found.exists;
+    // getKeyAttributes() says when the key could not be read, and that
+    // must not show as "No key": creating a key under an alias replaces
+    // the one that is there.
+    const found = await getKeyAttributes(current).catch((error: unknown) => ({
+      exists: false,
+      attributes: undefined,
+      error: String(error),
+    }));
+    const present = found.exists;
     const usable = present
       ? await isKeyValid(current).then(
           (valid) => valid,
@@ -199,12 +197,6 @@ export default function KeysScreen({
     [readCard, readKeys]
   );
 
-  // A signature belongs to the alias and the payload it was made with.
-  // When either changes, checking it would compare it with other values.
-  useEffect(() => {
-    signature.current = '';
-  }, [alias, payload]);
-
   // The alias as it is now, for the effect that does not follow the typing.
   const typedNow = useRef(typed);
   typedNow.current = typed;
@@ -220,11 +212,24 @@ export default function KeysScreen({
     refresh(typed);
   }, [refresh, typed]);
 
+  /**
+   * Runs a call on the selected alias. The default alias is read when the
+   * app opens. Until then there is no alias to act on, and an empty one
+   * would not mean the default alias on every platform.
+   */
+  const onAlias = (api: string, action: () => Promise<Outcome>) =>
+    run(api, async () =>
+      alias ? action() : { ok: false, title: 'The alias is not read yet' }
+    );
+
+  /** Drops the signatures kept for a key that was replaced or deleted. */
+  const forgetSignatures = (changed: string) => {
+    if (signature.current?.alias === changed) signature.current = null;
+    if (changed === NO_AUTH_KEY) noAuthSignature.current = null;
+  };
+
   const create = () =>
-    run('createKeys()', async () => {
-      // The default alias is read when the app opens. Until then there is
-      // no alias to create a key under.
-      if (!alias) return { ok: false, title: 'The alias is not read yet' };
+    onAlias('createKeys()', async () => {
       // Creating replaces the key under the alias. So the card has to be
       // read for this alias first. When it is not, or when the key could
       // not be read, the key is read again and nothing is created.
@@ -237,8 +242,7 @@ export default function KeysScreen({
         };
       }
       const result = await createKeys(alias, keyType);
-      signature.current = '';
-      if (alias === NO_AUTH_KEY) noAuthSignature.current = null;
+      forgetSignatures(alias);
       await refresh(alias, true);
       return {
         title: `${keyType.toUpperCase()} key pair created`,
@@ -247,9 +251,14 @@ export default function KeysScreen({
     });
 
   const signPayload = () =>
-    run('verifyKeySignature()', async () => {
+    onAlias('verifyKeySignature()', async () => {
       const result = await verifyKeySignature(alias, payload);
-      signature.current = result.success ? (result.signature ?? '') : '';
+      // The signature is kept with the alias and the payload it was made
+      // with, so that it is only ever checked against those.
+      signature.current =
+        result.success && result.signature
+          ? { alias, payload, value: result.signature }
+          : null;
       return {
         ok: result.success,
         title: result.success ? 'Payload signed' : 'Not signed',
@@ -336,14 +345,15 @@ export default function KeysScreen({
           title="Check the signature"
           api="validateSignature()"
           onPress={() =>
-            run('validateSignature()', async () => {
-              if (!signature.current) {
+            onAlias('validateSignature()', async () => {
+              const made = signature.current;
+              if (!made || made.alias !== alias || made.payload !== payload) {
                 return { ok: false, title: 'Sign the payload first' };
               }
               const result = await validateSignature(
                 alias,
                 payload,
-                signature.current
+                made.value
               );
               return {
                 ok: result.valid,
@@ -359,7 +369,7 @@ export default function KeysScreen({
           title="Check key integrity"
           api="validateKeyIntegrity()"
           onPress={() =>
-            run('validateKeyIntegrity()', async () => {
+            onAlias('validateKeyIntegrity()', async () => {
               const result = await validateKeyIntegrity(alias);
               // The result says the key does not exist also when the key
               // could not be looked up. Only a read that works can say
@@ -386,7 +396,7 @@ export default function KeysScreen({
           title="Is the key still usable?"
           api="isKeyValid()"
           onPress={() =>
-            run('isKeyValid()', async () => {
+            onAlias('isKeyValid()', async () => {
               const valid = await isKeyValid(alias);
               await readCard(alias);
               return {
@@ -401,7 +411,7 @@ export default function KeysScreen({
           title="Read key attributes"
           api="getKeyAttributes()"
           onPress={() =>
-            run('getKeyAttributes()', async () => {
+            onAlias('getKeyAttributes()', async () => {
               const result = await getKeyAttributes(alias);
               return {
                 ok: result.exists,
@@ -432,7 +442,7 @@ export default function KeysScreen({
           api="deleteKeys()"
           danger
           onPress={() =>
-            run('deleteKeys()', async () => {
+            onAlias('deleteKeys()', async () => {
               // deleteKeys() also succeeds when there was no key, so the
               // row asks first to say which of the two happened. A key that
               // can't be read is neither: it stays unknown.
@@ -445,8 +455,7 @@ export default function KeysScreen({
                   ? false
                   : undefined;
               const result = await deleteKeys(alias);
-              signature.current = '';
-              if (alias === NO_AUTH_KEY) noAuthSignature.current = null;
+              forgetSignatures(alias);
               await refresh(alias, true);
               return {
                 ok: result.success && existed !== false,
