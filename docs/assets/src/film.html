@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>react-native-biometrics, demo film</title>
+<style>
+  /* The look of the example app: example/DESIGN.md and design.resolver.json. */
+  :root {
+    --ground: #ffffff;
+    --night: #0d0e11;
+    --ink: #121316;
+    --ink-2: #5c5f66;
+    --paper: #f5f5f7;
+    --paper-2: #a9acb4;
+    --accent: #3578e5;
+    --accent-deep: #2363c9;
+    --on-accent: #0f1013;
+  }
+  html, body { width: 1920px; height: 1080px; margin: 0; overflow: hidden; background: var(--ground); }
+  body { font-family: -apple-system, system-ui, 'SF Pro Display', sans-serif; color: var(--ink); }
+  #stage { position: absolute; inset: 0; overflow: hidden; }
+  #night { position: absolute; inset: 0; background: var(--night); opacity: 0; }
+
+  .display { font-weight: 800; letter-spacing: -0.045em; line-height: 0.98; white-space: nowrap; }
+  .mono { font-family: Menlo, ui-monospace, monospace; letter-spacing: 0; }
+
+  /* The title and the end card share the sensor, the name and one line. */
+  #sensor { position: absolute; left: 0; top: 0; border-radius: 50%; background: var(--accent); display: grid; place-items: center; }
+  #sensor svg { width: 66%; height: 66%; }
+  #name { position: absolute; left: 0; right: 0; top: 560px; text-align: center; font-size: 136px; }
+  #lead { position: absolute; left: 0; right: 0; top: 742px; text-align: center; font-size: 38px; }
+  #install { position: absolute; left: 50%; top: 742px; height: 104px; padding: 0 56px; border-radius: 999px; display: grid; place-items: center; font-size: 40px; white-space: nowrap; }
+  #facts { position: absolute; left: 0; right: 0; top: 896px; text-align: center; font-size: 34px; font-weight: 600; }
+
+  /* One caption at a time, on the left. */
+  .cap { position: absolute; left: 150px; top: 330px; }
+  .cap .label { font-size: 36px; margin-bottom: 34px; }
+  .cap .headline span { display: block; }
+
+  /* The phone: an ink bezel around a real capture of the app. */
+  #phone { position: absolute; left: 0; top: 0; width: 466px; height: 984px; border-radius: 66px; background: var(--ink); box-shadow: 0 50px 90px -34px rgb(13 14 17 / 0.42); }
+  #screen { position: absolute; left: 12px; top: 12px; width: 442px; height: 960px; border-radius: 54px; overflow: hidden; background: #fff; }
+  #screen img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  /* The recording shows the Dynamic Island and a still does not. */
+  #island { position: absolute; left: 151px; top: 14px; width: 140px; height: 42px; border-radius: 21px; background: #000; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="night"></div>
+
+  <div id="name" class="display">react-native-biometrics</div>
+  <div id="lead" class="mono">Face ID, Touch ID and fingerprint for React Native</div>
+  <div id="install" class="mono">npm install @sbaiahmed1/react-native-biometrics</div>
+  <div id="facts">iOS and Android. New Architecture. TypeScript.</div>
+
+  <div class="cap" id="cap-1">
+    <div class="label mono">simplePrompt()</div>
+    <div class="headline display"><span>One call.</span><span class="quiet">Face ID.</span></div>
+  </div>
+  <div class="cap" id="cap-2">
+    <div class="label mono" id="cap-2-label">createKeys()</div>
+    <div class="headline display"><span>Keys that never</span><span class="quiet">leave the device.</span></div>
+  </div>
+  <div class="cap" id="cap-3">
+    <div class="label mono">subscribeToBiometricChanges()</div>
+    <div class="headline display"><span>Detects</span><span class="quiet">biometric changes.</span></div>
+  </div>
+  <div class="cap" id="cap-4">
+    <div class="label mono">runBiometricTest()</div>
+    <div class="headline display"><span>A self-test</span><span class="quiet">in one call.</span></div>
+  </div>
+  <div class="cap" id="cap-5">
+    <div class="label mono">the example app</div>
+    <div class="headline display"><span>By day.</span><span class="quiet">By night.</span></div>
+  </div>
+
+  <div id="phone">
+    <div id="screen">
+      <img id="shot-a" alt="">
+      <img id="shot-b" alt="">
+      <img id="shot-night" alt="">
+      <div id="island"></div>
+    </div>
+  </div>
+
+  <div id="sensor">
+    <svg viewBox="0 0 32 32" fill="none" stroke-width="2" stroke-linecap="round">
+      <g id="track"></g>
+      <g id="ridges"></g>
+    </svg>
+  </div>
+</div>
+
+<script>
+const frames = new URLSearchParams(location.search).get('frames');
+const $ = (id) => document.getElementById(id);
+const clamp = (x) => Math.min(1, Math.max(0, x));
+// Progress of the time `t` between `a` and `b`, from 0 to 1.
+const span = (t, a, b) => clamp((t - a) / (b - a));
+const outCubic = (x) => 1 - (1 - x) ** 3;
+const inCubic = (x) => x ** 3;
+const inOut = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
+const mix = (a, b, x) => a + (b - a) * x;
+const hex = (value) => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16));
+const blend = (from, to, x) => {
+  const a = hex(from), b = hex(to);
+  return `rgb(${a.map((channel, at) => Math.round(mix(channel, b[at], x))).join(' ')})`;
+};
+
+const INK = '#121316', INK2 = '#5c5f66', PAPER = '#f5f5f7', PAPER2 = '#a9acb4';
+
+// The fingerprint mark of the docs site, ridge by ridge from the centre
+// outward, with the length of each path and its share of one sweep.
+const RIDGES = [
+  { d: 'M16 16v.2c0 4.4-.9 8.6-2.6 12.3', length: 12.87, from: 0, to: 0.4 },
+  { d: 'M13 16a3 3 0 0 1 6 0c0 4-.8 7.8-2.3 11.2', length: 20.94, from: 0.12, to: 0.62 },
+  { d: 'M9 16a7 7 0 0 1 14 0c0 3.4-.6 6.7-1.9 9.8', length: 32.04, from: 0.28, to: 0.82 },
+  { d: 'M9.4 21.5c-.3 1.9-.8 3.8-1.5 5.5', length: 5.71, from: 0.4, to: 0.7 },
+  { d: 'M5.6 10.6A11.5 11.5 0 0 1 16 4.5a11.5 11.5 0 0 1 10.4 6.1', length: 25.38, from: 0.5, to: 1 },
+];
+const SVG = 'http://www.w3.org/2000/svg';
+RIDGES.forEach((ridge) => {
+  const track = document.createElementNS(SVG, 'path');
+  track.setAttribute('d', ridge.d);
+  track.setAttribute('stroke', '#2363c9');
+  $('track').append(track);
+  const path = document.createElementNS(SVG, 'path');
+  path.setAttribute('d', ridge.d);
+  path.setAttribute('stroke', '#0f1013');
+  path.setAttribute('stroke-dasharray', `${ridge.length} ${ridge.length}`);
+  $('ridges').append(path);
+  ridge.el = path;
+});
+// The ridge scan: `sweep` from 0 to 1 draws the mark from the centre outward.
+const scan = (sweep) => {
+  RIDGES.forEach((ridge) => {
+    const drawn = outCubic(span(sweep, ridge.from, ridge.to));
+    ridge.el.setAttribute('stroke-dashoffset', String(ridge.length * (1 - drawn)));
+  });
+};
+
+// A headline never runs under the phone: it shrinks to the column.
+const COLUMN = 1010;
+document.querySelectorAll('.cap .headline').forEach((headline) => {
+  headline.style.fontSize = '132px';
+  const widest = Math.max(...[...headline.children].map((line) => line.getBoundingClientRect().width));
+  if (widest > COLUMN) headline.style.fontSize = `${Math.floor((132 * COLUMN) / widest)}px`;
+});
+
+// The scenes, in seconds: title, authenticate, keys, changes, self-test,
+// night, end card.
+const A = 0, B = 2.4, C = 8.0, D = 14.6, D2 = 17.2, E = 19.4, F = 21.6, END = 24.8;
+window.DURATION = END;
+
+// Which frame of the recording the phone shows. Each row is a stretch of
+// film and the frames it plays, so the waits of the take are cut.
+const REEL = [
+  [B, C, 30, 228],
+  [C, 10.9, 352, 459],
+  [10.9, 12.2, 460, 524],
+  [12.2, D, 606, 678],
+  // The take stands still from frame 678 to 838, so this cut needs no fade.
+  [D, D2, 838, 962, 'cut'],
+  [D2, E, 962, 1052],
+  [E, END, 1100, 1100],
+];
+const FADE = 0.14;
+const shot = (index) => `${frames}/light/${String(Math.round(index)).padStart(4, '0')}.jpg`;
+const at = (row, t) => mix(row[2], row[3], span(t, row[0], row[1]));
+
+const show = (el, opacity, dy = 0) => {
+  el.style.opacity = opacity;
+  el.style.transform = `translateY(${dy}px)`;
+  el.style.visibility = opacity <= 0 ? 'hidden' : 'visible';
+};
+
+const PHONE = { x: 1250, y: 48, screenX: 1262, screenY: 60, width: 442, height: 960 };
+// Where the sensor of the app sits on the phone's screen.
+const DISC = { x: PHONE.screenX + PHONE.width / 2, y: PHONE.screenY + PHONE.height * 0.326, size: PHONE.width * 0.68 };
+
+window.setTime = async (t) => {
+  // Night falls once, near the end, and stays for the end card.
+  const night = inOut(span(t, E + 0.5, E + 0.85));
+  $('night').style.opacity = night;
+  const ink = blend(INK, PAPER, night);
+  const quiet = blend(INK2, PAPER2, night);
+  document.body.style.color = ink;
+  document.querySelectorAll('.quiet, .label, #lead, #facts').forEach((el) => { el.style.color = quiet; });
+
+  // The sensor opens the film, travels onto the phone, and comes back for
+  // the end card.
+  const first = t < F;
+  const travel = inOut(span(t, B - 0.35, B + 0.55));
+  const land = span(t, B + 0.55, B + 0.75);
+  const back = outCubic(span(t, F + 0.15, F + 0.95));
+  // The phone is still arriving while the sensor lands on it, so the
+  // landing point moves with the phone.
+  const phoneX = (1 - outCubic(span(t, B - 0.2, B + 0.6))) * 760 + inCubic(span(t, F - 0.1, F + 0.5)) * 760;
+  const phoneY = Math.sin(t / 1.7) * 5;
+  const size = first ? mix(330, DISC.size, travel) : mix(120, 280, back);
+  const x = first ? mix(960, DISC.x + phoneX, travel) : 960;
+  const y = first ? mix(330, DISC.y + phoneY, travel) : mix(380, 330, back);
+  const grow = first ? outCubic(span(t, A + 0.05, A + 0.7)) : back;
+  $('sensor').style.width = $('sensor').style.height = `${size}px`;
+  $('sensor').style.transform = `translate(${x - size / 2}px, ${y - size / 2}px) scale(${mix(0.6, 1, grow)})`;
+  $('sensor').style.opacity = first ? grow * (1 - land) : back;
+  $('sensor').style.visibility = (first && t > B + 0.8) || (!first && t < F + 0.1) ? 'hidden' : 'visible';
+  scan(first ? span(t, A + 0.3, A + 1.5) : span(t, F + 0.4, F + 1.6));
+
+  // The name and one line: what it is at the start, how to get it at the end.
+  const nameIn = outCubic(span(t, first ? A + 0.5 : F + 0.35, first ? A + 1.3 : F + 1.15));
+  const nameOut = first ? span(t, B - 0.5, B - 0.1) : 0;
+  show($('name'), nameIn * (1 - nameOut), (1 - nameIn) * 70 - nameOut * 50);
+  const leadIn = outCubic(span(t, A + 0.85, A + 1.6));
+  show($('lead'), first ? leadIn * (1 - nameOut) : 0, (1 - leadIn) * 40);
+  const installIn = outCubic(span(t, F + 0.7, F + 1.5));
+  $('install').style.opacity = first ? 0 : installIn;
+  $('install').style.visibility = first || installIn <= 0 ? 'hidden' : 'visible';
+  $('install').style.transform = `translate(-50%, ${(1 - installIn) * 50}px)`;
+  $('install').style.background = blend(INK, PAPER, night);
+  $('install').style.color = blend('#ffffff', INK, night);
+  const factsIn = outCubic(span(t, F + 1.0, F + 1.8));
+  show($('facts'), first ? 0 : factsIn, (1 - factsIn) * 30);
+
+  // The phone comes in from the right, stays for every caption, and leaves
+  // the same way.
+  const on = t >= B - 0.2 && t < F + 0.5;
+  $('phone').style.visibility = on ? 'visible' : 'hidden';
+  $('phone').style.transform = `translate(${PHONE.x + phoneX}px, ${PHONE.y + phoneY}px)`;
+  // At night an ink bezel would vanish into the ground.
+  $('phone').style.background = blend(INK, '#34373d', night);
+
+  // The recording, with a short fade over each cut.
+  const now = Math.max(0, REEL.findIndex((row) => t < row[1]));
+  const row = REEL[now === -1 ? REEL.length - 1 : now];
+  const previous = REEL[REEL.indexOf(row) - 1];
+  $('shot-a').src = shot(at(row, Math.max(t, row[0])));
+  const cut = previous && row[4] !== 'cut' && previous[3] + 1 < row[2] ? 1 - span(t, row[0], row[0] + FADE) : 0;
+  $('shot-b').src = previous ? shot(previous[3]) : shot(row[2]);
+  $('shot-b').style.opacity = cut;
+  $('shot-night').src = `${frames}/dark.jpg`;
+  $('shot-night').style.opacity = night;
+
+  // One caption at a time.
+  const cap = (el, from, to) => {
+    const enterCap = outCubic(span(t, from + 0.25, from + 0.85));
+    show(el, enterCap * (1 - span(t, to - 0.4, to - 0.08)), (1 - enterCap) * 60);
+  };
+  cap($('cap-1'), B, C);
+  cap($('cap-2'), C, D);
+  cap($('cap-3'), D, D2);
+  cap($('cap-4'), D2, E);
+  cap($('cap-5'), E, F);
+  $('cap-2-label').textContent = t < 10.9 ? 'createKeys()' : 'verifyKeySignature()';
+
+  await document.fonts.ready;
+  await Promise.all(
+    [...document.images].map((image) => image.decode().catch(() => undefined))
+  );
+};
+</script>
+</body>
+</html>
