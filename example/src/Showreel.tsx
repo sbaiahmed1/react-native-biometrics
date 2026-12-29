@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Platform,
   StatusBar,
   StyleSheet,
   Text,
-  View,
   useWindowDimensions,
+  View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -43,8 +44,17 @@ type Result = { ok: boolean; title: string; detail?: string };
 type Take = {
   /** An alias of its own, so no key of the user is ever replaced. */
   key: string;
-  /** Whether the first step found a sensor. Undefined when it failed. */
+  /**
+   * Whether the first step found biometrics this reel can use. Undefined
+   * when that step failed.
+   */
   ready?: boolean;
+  /**
+   * True on an Android device that has weak biometrics only. The library
+   * falls back to them and still answers "available", but the prompt and
+   * the key of this reel need strong ones.
+   */
+  weak?: boolean;
   /**
    * The making of this run's key, once it has started. The key is deleted
    * only after this resolves, so a key the run did not make is left alone.
@@ -77,7 +87,18 @@ const stepsOf = (take: Take): Step[] => [
     reveal: 0.9,
     run: async () => {
       const info = await isSensorAvailable();
-      take.ready = info.available;
+      take.weak =
+        Platform.OS === 'android' &&
+        info.available &&
+        info.biometricStrength === 'weak';
+      take.ready = info.available && !take.weak;
+      if (take.weak) {
+        return {
+          ok: false,
+          title: 'Weak only',
+          detail: 'strong biometrics needed',
+        };
+      }
       return {
         ok: info.available,
         title: info.available
@@ -97,7 +118,11 @@ const stepsOf = (take: Take): Step[] => [
         return {
           ok: false,
           // A check that failed found nothing, which is not "unavailable".
-          title: take.ready === false ? 'Unavailable' : 'Sensor not read',
+          title: take.weak
+            ? 'Skipped'
+            : take.ready === false
+              ? 'Unavailable'
+              : 'Sensor not read',
           detail: 'prompt skipped',
         };
       }
@@ -125,6 +150,10 @@ const stepsOf = (take: Take): Step[] => [
     at: 8.8,
     reveal: 9.8,
     run: async () => {
+      // The key asks for strong biometrics, so no key is made without them.
+      if (take.weak) {
+        return { ok: false, title: 'Skipped', detail: 'no key made' };
+      }
       // failIfExists: the alias is new, and nothing may be replaced.
       const creating = createKeys(take.key, 'ec256', undefined, false, true);
       take.creating = creating;
@@ -141,6 +170,9 @@ const stepsOf = (take: Take): Step[] => [
     at: 11.6,
     reveal: 15.4,
     run: async () => {
+      if (take.weak) {
+        return { ok: false, title: 'Skipped', detail: 'no key to sign with' };
+      }
       const result = await signWithOptions({
         keyAlias: take.key,
         data: PAYLOAD,

@@ -49,9 +49,10 @@ const PROMPTS = {
     ask: () => simplePrompt('Please authenticate to continue'),
   },
   passcode: {
-    label: LOCK_TITLE,
+    // It asks for biometrics first, so it is not named for the lock.
+    label: 'Fallback',
     api: 'authenticateWithOptions()',
-    about: `Falls back to the ${LOCK} of the device.`,
+    about: `Asks for biometrics, and falls back to the ${LOCK} of the device.`,
     takesPasscode: true,
     ask: () =>
       authenticateWithOptions({
