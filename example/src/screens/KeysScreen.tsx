@@ -9,6 +9,7 @@ import {
   getDefaultKeyAlias,
   getKeyAttributes,
   getPublicKey,
+  isKeyValid,
   keyExists,
   sign,
   SignatureAlgorithm,
@@ -36,8 +37,17 @@ const NO_AUTH_PAYLOAD = 'payload signed without a biometric prompt';
 
 type KeyType = 'ec256' | 'rsa2048';
 
-/** What the card shows about the key under the current alias. */
-type CardKey = { exists: boolean; algorithm?: string; keySize?: number };
+/**
+ * What the card shows about the key under the current alias. A key can
+ * exist and no longer be usable: the system invalidates it, for example
+ * when a new fingerprint is enrolled on Android.
+ */
+type CardKey = {
+  exists: boolean;
+  usable?: boolean;
+  algorithm?: string;
+  keySize?: number;
+};
 
 const keyName = (key: CardKey, fallback: KeyType) => {
   if (key.algorithm && key.keySize) {
@@ -64,8 +74,8 @@ export default function KeysScreen() {
   const alias = aliasInput.trim() || defaultAlias;
 
   /**
-   * Reads what the card shows about one alias. Neither call prompts, so it
-   * is safe to run while the alias is being typed.
+   * Reads what the card shows about one alias. None of these calls prompts,
+   * so it is safe to run while the alias is being typed.
    */
   const readCard = useCallback(async (forAlias?: string) => {
     const fallback = await getDefaultKeyAlias();
@@ -79,8 +89,11 @@ export default function KeysScreen() {
     const { attributes } = await getKeyAttributes(current).catch(() => ({
       attributes: undefined,
     }));
+    // A state that can't be read is not an invalid key: keep it as usable.
+    const usable = await isKeyValid(current).catch(() => true);
     setCardKey({
       exists: true,
+      usable,
       algorithm: attributes?.algorithm,
       keySize: attributes?.keySize,
     });
@@ -127,23 +140,32 @@ export default function KeysScreen() {
     });
 
   const working = busy === 'createKeys()' || busy === 'verifyKeySignature()';
+  const usable = cardKey.exists && cardKey.usable !== false;
 
   return (
     <Page>
       <Card
         label={alias || 'default alias'}
-        chip={cardKey.exists ? 'ready' : undefined}
+        chip={cardKey.exists ? (usable ? 'ready' : 'invalidated') : undefined}
         word={cardKey.exists ? keyName(cardKey, keyType) : 'No key'}
         caption={
-          cardKey.exists
+          usable
             ? 'The library never hands out the private key. It signs after a biometric check.'
-            : 'Create a key pair. The private key never leaves the device.'
+            : cardKey.exists
+              ? 'The system invalidated this key, so it can no longer sign. Create it again.'
+              : 'Create a key pair. The private key never leaves the device.'
         }
       >
         <Pill
           on="accent"
-          title={cardKey.exists ? 'Sign the payload' : 'Create a key pair'}
-          onPress={cardKey.exists ? signPayload : create}
+          title={
+            usable
+              ? 'Sign the payload'
+              : cardKey.exists
+                ? 'Replace the key pair'
+                : 'Create a key pair'
+          }
+          onPress={usable ? signPayload : create}
           running={working}
           disabled={busy !== null}
         />
@@ -187,7 +209,21 @@ export default function KeysScreen() {
             })
           }
         />
-        {/* A row for isKeyValid() belongs here once this branch has it. */}
+        <Row
+          title="Is the key still usable?"
+          api="isKeyValid()"
+          onPress={() =>
+            run('isKeyValid()', async () => {
+              const valid = await isKeyValid(alias);
+              await readCard(alias);
+              return {
+                ok: valid,
+                title: valid ? 'Key is usable' : 'No usable key',
+                data: { alias, valid },
+              };
+            })
+          }
+        />
         <Row
           title="Read key attributes"
           api="getKeyAttributes()"
