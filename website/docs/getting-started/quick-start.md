@@ -11,10 +11,9 @@ import {
 
 const authenticate = async () => {
   try {
-    // Enable debug mode in development builds only
-    if (__DEV__) {
-      await setDebugMode(true);
-    }
+    // Debug mode in development builds only. The setting is saved on the
+    // device, so a release build turns it off.
+    await setDebugMode(__DEV__);
 
     // Check if biometric authentication is available
     const sensorInfo = await isSensorAvailable();

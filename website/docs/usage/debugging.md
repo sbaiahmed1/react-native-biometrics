@@ -115,6 +115,7 @@ const runDiagnosticWorkflow = async () => {
     device: diagnostics,
     tests: testResults,
     summary: {
+      // On Android, runBiometricTest() checks strong (Class 3) biometrics only
       biometricsUsable: testResults?.results.sensorAvailable || false,
       criticalIssues: testResults?.errors?.length || 0,
       warnings: testResults?.warnings?.length || 0,

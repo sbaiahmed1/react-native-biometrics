@@ -12,7 +12,7 @@ title: Roadmap
 - [x] **Advanced Security Features**: Enhanced security measures and validation
 - [x] **Key Type Support**: Added support for EC256 and RSA2048 key types in createKeys function
 - [x] **Biometrics Change Event Handling**: Implement event listeners for biometric changes (e.g., new enrollment, removal)
-- [x] **StrongBox Support**: Automatic StrongBox hardware security on Android with TEE fallback
+- [x] **StrongBox Support**: Automatic StrongBox hardware security on Android, with a fallback to the device's default Keystore
 - [x] **AuthType Reporting**: `AuthType` enum and opt-in `authType` field in authentication and signing results
 - [x] **Native SHA-256**: Exported `sha256()` function using platform-native cryptography
 - [x] **Device Credential Keys**: `allowDeviceCredentials` parameter for `createKeys` to allow PIN/passcode-bound keys

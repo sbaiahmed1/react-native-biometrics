@@ -2,7 +2,7 @@
 title: Key Management
 ---
 
-**Important note:** On iOS, RSA keys are stored in the regular Keychain, not in the Secure Enclave. On Android, both key types are stored in the Android Keystore. For hardware-backed keys on both platforms, use EC256 keys.
+**Important note:** On iOS, RSA keys are stored in the regular Keychain, not in the Secure Enclave, so use an EC256 key for a hardware-backed key on iOS. On Android, both key types are stored in the Android Keystore, and the key type does not decide whether a key is hardware-backed. To check a key, read `integrityChecks.hardwareBacked` from [`validateKeyIntegrity()`](./key-integrity.md#validatekeyintegrity).
 
 ## `createKeys()`
 
@@ -44,7 +44,7 @@ type KeyCreationResult = {
 | Behavior | iOS | Android |
 |----------|-----|---------|
 | **Biometric prompt during `createKeys()`** | Silent - no prompt shown | Silent - no prompt shown |
-| **Key storage** | EC256 uses the Secure Enclave on a device. RSA uses the regular Keychain | Android Keystore (TEE, or StrongBox when the device has it) |
+| **Key storage** | EC256 uses the Secure Enclave on a device. RSA uses the regular Keychain | Android Keystore. The key is created in StrongBox when the device has it. Otherwise it is kept where the device's Keystore puts it |
 | **Authentication requirement** | Enforced when the key is used (e.g. `verifyKeySignature()`) | Enforced when the key is used (e.g. `verifyKeySignature()`) |
 | **Requirement at creation time** | A device passcode must be set | A strong (Class 3) biometric must be enrolled — or a device credential when `allowDeviceCredentials: true` (API 30+) |
 
@@ -86,7 +86,7 @@ const createKeysWithOptions = (options?: {
 
 With `requireAuthentication: false`:
 
-- The key is stored in the Android Keystore / iOS Keychain, and using it never requires user authentication. The library has no function that returns a private key. Android Keystore keys and iOS Secure Enclave keys cannot be exported from the hardware. Hardware residency depends on platform and key type — Android keys are TEE/StrongBox-backed, iOS EC keys use the Secure Enclave on device, while iOS RSA keys live in the regular Keychain without hardware protection.
+- The key is stored in the Android Keystore / iOS Keychain, and using it never requires user authentication. The library has no function that returns a private key. Android Keystore keys and iOS Secure Enclave keys cannot be exported from the hardware. Hardware residency depends on platform and key type — Android keys are in StrongBox when the device has it and otherwise where the device's Keystore puts them, iOS EC keys use the Secure Enclave on device, while iOS RSA keys live in the regular Keychain without hardware protection.
 - No biometric enrollment or passcode is required at creation time on either platform (iOS uses `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, so the key is only usable while the device is unlocked).
 
 **Example:**
@@ -99,7 +99,7 @@ const result = await createKeysWithOptions({
 });
 ```
 
-**Opting out of StrongBox (Android):** by default, keys go into StrongBox when the device has one, with a TEE fallback if StrongBox generation fails. On some devices StrongBox rejects valid auth tokens, so `signWithOptions()` and `verifyKeySignature()` fail with `KEY_USER_NOT_AUTHENTICATED` right after a successful prompt ([#112](https://github.com/sbaiahmed1/react-native-biometrics/issues/112)). Pass `useStrongBox: false` to create the key in the TEE instead. The key stays hardware-backed and non-exportable, but StrongBox isolates it more strongly, so opt out only where StrongBox misbehaves or where a SHA-512 signature is required. The option takes effect at creation; recreate the key to change it. iOS ignores it.
+**Opting out of StrongBox (Android):** by default, keys go into StrongBox when the device has one. If StrongBox generation fails, the library creates the key again without StrongBox. On some devices StrongBox rejects valid auth tokens, so `signWithOptions()` and `verifyKeySignature()` fail with `KEY_USER_NOT_AUTHENTICATED` right after a successful prompt ([#112](https://github.com/sbaiahmed1/react-native-biometrics/issues/112)). Pass `useStrongBox: false` to create the key outside StrongBox. That key is kept where the device's Keystore puts it, usually the TEE. It is still non-exportable, but StrongBox isolates a key more strongly, so opt out only where StrongBox misbehaves or where a SHA-512 signature is required. The option takes effect at creation; recreate the key to change it. iOS ignores it.
 
 ```javascript
 const result = await createKeysWithOptions({
@@ -226,7 +226,7 @@ if (result.success) {
 }
 ```
 
-On Android, a key in StrongBox signs with SHA-256 only. To sign with a SHA-512 algorithm on every Android device, create the key with `useStrongBox: false`. That key is kept in the TEE, which isolates it less strongly than StrongBox.
+On Android, a key in StrongBox signs with SHA-256 only. To sign with a SHA-512 algorithm on every Android device, create the key with `useStrongBox: false`. That key is kept outside StrongBox, where the device's Keystore puts it. That is usually the TEE, which isolates the key less strongly than StrongBox.
 
 ## `deleteKeys()`
 

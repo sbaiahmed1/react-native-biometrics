@@ -10,7 +10,7 @@ This document describes configurable key aliases in the React Native Biometrics 
 
 ## Default and custom aliases
 
-- **Default Alias**: Key functions that are called without an alias use a default one. `getDefaultKeyAlias()` returns the alias in use.
+- **Default Alias**: Key functions that are called without an alias use a default one. `getDefaultKeyAlias()` returns the alias in use. `validateSignature()` is the exception: it has no default, so pass it the alias.
 - **Configurable Aliases**: Developers can set custom key aliases for different use cases
 - **Scope**: An alias is the name of a key inside the app's own Keystore or Keychain storage. The operating system keeps the keys of different apps apart, with or without a custom alias.
 
@@ -72,7 +72,7 @@ await deleteKeys('com.myapp.biometric.backup');
 
 ## Default Key Alias Generation
 
-The library uses the default alias when a key function is called without an alias. `getDefaultKeyAlias()` returns the alias in use. Do not hardcode the default alias, because it differs between the platforms.
+The library uses the default alias when a key function is called without an alias, except for `validateSignature()`, which needs the alias. `getDefaultKeyAlias()` returns the alias in use. Do not hardcode the default alias, because it differs between the platforms.
 
 ### iOS
 - **Format**: `{bundleId}.ReactNativeBiometricsKey`
@@ -98,12 +98,21 @@ The library uses the default alias when a key function is called without an alia
    
    // Migrate once. After the migration, the alias in use is the new one.
    if (oldAlias !== NEW_ALIAS) {
-     // Configure new app-specific alias
+     try {
+       // Create the key under the new alias first. failIfExists keeps a key
+       // that is already there. Without it, createKeys() replaces that key.
+       await createKeysWithOptions({ keyAlias: NEW_ALIAS, failIfExists: true });
+     } catch (error) {
+       if ((error as { code?: string }).code !== 'KEY_ALREADY_EXISTS') {
+         // No key was created. The old alias stays in use, and the next run
+         // tries again.
+         throw error;
+       }
+     }
+
+     // Configure the new alias only after a key exists under it
      await configureKeyAlias(NEW_ALIAS);
-   
-     // Create new keys with the new alias
-     await createKeys();
-   
+
      // Optionally delete old keys (be careful!)
      // await deleteKeys(oldAlias);
    }
@@ -116,10 +125,14 @@ The library uses the default alias when a key function is called without an alia
 
    if (aliasInUse !== NEW_ALIAS) {
      // The new alias is not configured yet.
-     // Check if a key exists under the alias in use.
-     const hasOldKeys = await keyExists();
-   
-     if (hasOldKeys) {
+     // Look for a key under the alias in use. keyExists() answers false when
+     // the lookup fails, so read the error that getKeyAttributes() reports.
+     const oldKey = await getKeyAttributes();
+
+     if (oldKey.error) {
+       // The lookup failed. Keep the alias in use and try again later.
+       console.log('Could not look for legacy keys:', oldKey.error);
+     } else if (oldKey.exists) {
        // Use old keys for now, migrate later
        console.log('Using legacy keys');
      } else {

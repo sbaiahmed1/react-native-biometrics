@@ -96,7 +96,7 @@ enum LogLevel {
 
 The JavaScript logger records the library's own calls only in development builds (when `__DEV__` is true). In a release build each library call skips its logging. The library then adds nothing to `getLogs()`, whatever `enableLogging`, `setLogLevel` or `setDebugMode` say. `setDebugMode(true)` also turns on native log lines. The library writes them in release builds too, and the setting is saved on the device until `setDebugMode(false)` is called. To track failures in production, handle the rejections and `errorCode` values the API returns (see [Production Monitoring](#production-monitoring)).
 
-Each API function logs under its own name as `context`. It writes `<function> started` at `DEBUG` with the call's parameters as `data`, then `<function> completed` at `INFO` with the native result as `data`, or `<function> failed` at `ERROR` with the error and the parameters. Data to sign, verify or hash is logged as a length only, and `authenticateWithOptions` doesn't log its parameters.
+Each API function that calls the native module logs under its own name as `context`. It writes `<function> started` at `DEBUG` with the call's parameters as `data`, then `<function> completed` at `INFO` with the native result as `data`. When the promise rejects, it writes `<function> failed` at `ERROR` with the error and the parameters instead. The logger's own functions, such as `getLogs()` and `clearLogs()`, don't write an entry. Data to sign, verify or hash is logged as a length only, and the JavaScript logger doesn't record the parameters of `authenticateWithOptions`. The native debug lines are separate from these entries: while debug mode is on, they include the options passed to `authenticateWithOptions` and the message passed to `simplePrompt`.
 
 ## Log Management
 
@@ -313,7 +313,7 @@ The JavaScript logger records the library's calls in development builds only (se
 
 ### Performance
 
-1. **No Cost in Release Builds**: In a release build, each library call skips its logging
+1. **No JavaScript Logging in Release Builds**: In a release build, each library call skips its JavaScript logging. The native debug lines are still written while debug mode is on
 2. **Use Appropriate Levels**: Higher log levels have less performance impact
 3. **Bounded Log Storage**: The logger keeps the 100 most recent entries in memory, and that limit cannot be set
 

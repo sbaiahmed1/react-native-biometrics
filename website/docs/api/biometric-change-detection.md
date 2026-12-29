@@ -125,7 +125,7 @@ interface BiometricChangeEvent {
 | `HARDWARE_UNAVAILABLE` | The biometry type changed while biometrics stayed usable. | The sensor is still unavailable, and `biometryType` changed. |
 | `STATE_CHANGED` | iOS never sends this type. | The sensor is still unavailable, and the system reports a different status code. |
 
-The same user action gives a different change type on each platform. To learn whether biometrics can be used, read the fields: they can be used when `event.available && event.enrolled`.
+The same user action can give a different change type on each platform, or no event on one of them. To learn whether biometrics can be used, read the fields: they can be used when `event.available && event.enrolled`.
 
 :::note Android
 Android reports enrollment only as enrolled or not enrolled. Do not rely on an event when a fingerprint is added to a device that already has one. The added fingerprint does invalidate biometric-only keys, and [`isKeyValid()`](./key-management.md#iskeyvalid) detects that without a prompt. See the [platform limitations](../guides/biometric-change-detection.md) in the guide.
@@ -149,8 +149,8 @@ const MyComponent = () => {
     const sub = subscribeToBiometricChanges((event) => {
       console.log('Biometric change:', event.changeType);
 
-      // Read the fields. The same user action gives a different change type
-      // on iOS and on Android.
+      // Read the fields. The same user action can give a different change
+      // type on iOS and on Android.
       if (event.enrolled === false) {
         alert('Biometrics cannot be used on this device right now');
       }

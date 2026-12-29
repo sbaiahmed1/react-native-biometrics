@@ -90,7 +90,7 @@ We follow the [conventional commits specification](https://www.conventionalcommi
 - `test`: adding or updating tests, e.g. add integration tests using detox.
 - `chore`: tooling changes, e.g. change CI config.
 
-Our pre-commit hooks verify that your commit message matches this format when committing.
+Our Git hooks verify that your commit message matches this format when committing.
 
 ### Linting and tests
 
@@ -98,7 +98,7 @@ Our pre-commit hooks verify that your commit message matches this format when co
 
 We use [TypeScript](https://www.typescriptlang.org/) for type checking, [ESLint](https://eslint.org/) with [Prettier](https://prettier.io/) for linting and formatting the code, and [Jest](https://jestjs.io/) for testing.
 
-The pre-commit hooks run ESLint on the staged files and run the TypeScript compiler when committing. They do not run the tests, so run `yarn test` before you open a pull request.
+The pre-commit hooks run ESLint on the staged JavaScript and TypeScript files. They run the TypeScript compiler only when a `.js` or `.ts` file is staged, so run `yarn typecheck` yourself when you changed only `.jsx` or `.tsx` files. They do not run the tests, so run `yarn test` before you open a pull request.
 
 ### Publishing to npm
 

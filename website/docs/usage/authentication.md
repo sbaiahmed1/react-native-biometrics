@@ -29,7 +29,7 @@ const checkBiometrics = async () => {
 
 ## Simple Authentication
 
-Show a biometric prompt with a custom message. On Android, when no biometric can be used, the prompt asks for the device PIN, pattern or password instead.
+Show a biometric prompt with a custom message. On Android, when no biometric of the requested strength can be used, the prompt asks for the device PIN, pattern or password instead. On Android 10 and earlier, that prompt also accepts a weak biometric.
 
 ```typescript
 import { simplePrompt } from '@sbaiahmed1/react-native-biometrics';
@@ -75,7 +75,7 @@ const enhancedAuth = async () => {
       title: '🔐 Secure Login',
       subtitle: 'Verify your identity',
       description: 'Use your biometric to access your account securely',
-      cancelLabel: 'Cancel',           // Android ignores it with device credentials
+      cancelLabel: 'Cancel',           // Android hides it when device credentials are offered
       fallbackLabel: 'Use Password',   // iOS only
       allowDeviceCredentials: true,    // Allow PIN/password fallback
       disableDeviceFallback: false,    // Enable fallback options

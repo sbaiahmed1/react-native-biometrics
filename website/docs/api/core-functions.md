@@ -18,7 +18,7 @@ type BiometricSensorInfo = {
   isDeviceSecure: boolean;   // Whether the device has a passcode/PIN/password set
   error?: string;            // Error message if not available
   errorCode?: string;        // Error code if not available (platform-specific)
-  fallbackUsed?: boolean;    // Set on Android when the library used weak biometrics because strong ones could not be used
+  fallbackUsed?: boolean;    // Android only. Present when strong biometrics could not be used and weak ones could. At run time the value is the string 'weak', not true, so test it for truthiness
   biometricStrength?: BiometricStrength;  // Android only: the biometric class that can be used, set when available is true
 }
 ```
@@ -37,7 +37,7 @@ type BiometricSensorInfo = {
 
 ## `simplePrompt()`
 
-Shows a biometric prompt with a custom message. On iOS, only a biometric passes. On Android, when no biometric of the requested strength can be used, the prompt asks for the device PIN, pattern or password instead. To accept only a biometric on both platforms, call `authenticateWithOptions()` and leave `allowDeviceCredentials` at `false`.
+Shows a biometric prompt with a custom message. On iOS, only a biometric passes. On Android, when no biometric of the requested strength can be used, the prompt asks for the device PIN, pattern or password instead. On Android 10 and earlier, that prompt also accepts a weak biometric. To accept only a biometric on both platforms, call `authenticateWithOptions()` and leave `allowDeviceCredentials` at `false`.
 
 ```typescript
 const simplePrompt = (
@@ -66,7 +66,7 @@ type BiometricAuthOptions = {
   title?: string;                    // Dialog title. iOS joins title, subtitle and description into one prompt text
   subtitle?: string;                 // Dialog subtitle
   description?: string;              // Additional description
-  cancelLabel?: string;              // Cancel button text. Android does not show it when device credentials are allowed
+  cancelLabel?: string;              // Cancel button text. Android shows it unless allowDeviceCredentials is true and disableDeviceFallback is false
   fallbackLabel?: string;            // Fallback button text (iOS only)
   allowDeviceCredentials?: boolean;  // Allow PIN/password fallback
   disableDeviceFallback?: boolean;   // Android: the prompt accepts biometrics only, even when allowDeviceCredentials is true. iOS: only hides the fallback button
@@ -78,8 +78,8 @@ type BiometricAuthResult = {
   success: boolean;          // Always true. A failure or a cancel rejects the promise
   error?: string;            // Never set. Read error.message from the rejection
   errorCode?: string;        // Never set. Read error.code from the rejection
-  fallbackUsed?: boolean;    // Set on Android when the library used weak biometrics because strong ones could not be used
-  biometricStrength?: BiometricStrength;  // Android only, from authenticateWithOptions(): the biometric class that could be used. Neither Strong nor Weak when no biometric could be used
+  fallbackUsed?: boolean;    // Android only. Present when strong biometrics could not be used and weak ones could. At run time the value is the string 'weak', not true, so test it for truthiness
+  biometricStrength?: BiometricStrength;  // Android only, from authenticateWithOptions(): the biometric class that could be used when the prompt was built. When no biometric could be used, it is the string 'unavailable', which the type does not list
   authType?: AuthType;       // Only when returnAuthType is true. Android: the method the user used. iOS: the biometric type of the device, not the method used
 }
 

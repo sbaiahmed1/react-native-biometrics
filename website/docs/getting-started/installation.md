@@ -49,10 +49,10 @@ Then apply the changes by regenerating the native projects with `npx expo prebui
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `faceIDPermission` | `string \| false` | The value already in `Info.plist`, or a generic Face ID message when there is none | The iOS `NSFaceIDUsageDescription` text. A string replaces a value that is already there (for example, from `ios.infoPlist`). Pass `false` to leave `Info.plist` untouched. |
+| `faceIDPermission` | `string \| false` | The value already in `Info.plist`, or a generic Face ID message when there is none | The iOS `NSFaceIDUsageDescription` text. A non-empty string replaces a value that is already there (for example, from `ios.infoPlist`). Pass `false` to leave `Info.plist` untouched. |
 
 :::tip
-With the plugin in place, the manual **iOS Setup** permission step below is handled for you (Expo projects only). The Android permissions don't need a manual step in any project.
+With the plugin in place, the manual **iOS Setup** permission step below is handled for you (Expo projects only). With `faceIDPermission: false`, the plugin doesn't add a Face ID text, so set it yourself in `ios.infoPlist`. The Android permissions don't need a manual step in any project.
 :::
 
 ## iOS Setup

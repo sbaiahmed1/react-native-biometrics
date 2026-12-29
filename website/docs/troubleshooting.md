@@ -10,13 +10,14 @@ title: Troubleshooting
 
 ### iOS
 
-- **`BIOMETRY_NOT_AVAILABLE` or `BIOMETRY_NOT_ENROLLED`**: Ensure Face ID, Touch ID or Optic ID is set up in device settings
-- **`PASSCODE_NOT_SET`**: Device must have a passcode/password configured
+- **`BIOMETRY_NOT_AVAILABLE`** (from a prompt): The prompt cannot be shown, whatever the reason. Call `isSensorAvailable()` and read its `errorCode` for the reason
+- **`BIOMETRY_NOT_ENROLLED`** (from `isSensorAvailable()`): Set up Face ID, Touch ID or Optic ID in the device settings
+- **`PASSCODE_NOT_SET`** (from `isSensorAvailable()`): The device must have a passcode
 - **Build errors**: Make sure the iOS deployment target is 15.1 or higher
 
 ### Android
 
-- **`BiometricErrorNoHardware` or `BiometricErrorNoneEnrolled`** (from `isSensorAvailable()`), **`NO_BIOMETRIC_HARDWARE` or `NO_BIOMETRICS_ENROLLED`** (from a prompt): Check if device has fingerprint sensor and it's enrolled
+- **`BiometricErrorNoHardware` or `BiometricErrorNoneEnrolled`** (from `isSensorAvailable()`), **`NO_BIOMETRIC_HARDWARE` or `NO_BIOMETRICS_ENROLLED`** (from a prompt): Check that the device has a biometric sensor and that a biometric is enrolled
 - **Build errors**: Make sure `minSdkVersion` is 24 or higher (the library's default). The library adds the `androidx.biometric` dependency itself.
 - **Permission denied**: Check that the app's merged manifest has the `USE_FINGERPRINT` and `USE_BIOMETRIC` permissions. The `androidx.biometric` dependency adds both, so they are missing only when the app's own manifest removes them.
 - **Face unlock is not offered when signing**: Android only lets Class 3 (strong) biometrics or the device credential unlock a Keystore key, and a `BiometricPrompt` carrying a `CryptoObject` rejects Class 2 (weak) biometrics. Camera-based face unlock is Class 2 on most phones, so `signWithOptions()` cannot use it, whatever `biometricStrength` you pass. The prompt offers the Class 3 biometrics enrolled on the phone (fingerprint, iris, or Class 3 face) and, when the key allows it, the device credential. See [`signWithOptions()`](./api/key-integrity.md#signwithoptions) for the prompt-then-sign alternative.
