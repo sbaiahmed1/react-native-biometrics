@@ -11,8 +11,10 @@ import {
 
 const authenticate = async () => {
   try {
-    // Enable debug mode for development
-    await setDebugMode(true);
+    // Enable debug mode in development builds only
+    if (__DEV__) {
+      await setDebugMode(true);
+    }
 
     // Check if biometric authentication is available
     const sensorInfo = await isSensorAvailable();
@@ -20,21 +22,22 @@ const authenticate = async () => {
     if (sensorInfo.available) {
       console.log(`✅ ${sensorInfo.biometryType} available`);
 
-      // Perform authentication
-      const result = await simplePrompt('Please authenticate to continue');
+      // Perform authentication. A failure or a cancel rejects the promise.
+      await simplePrompt('Please authenticate to continue');
 
-      if (result.success) {
-        console.log('🎉 Authentication successful!');
-        // Navigate to secure content
-      } else {
-        console.log('❌ Authentication failed');
-      }
+      console.log('🎉 Authentication successful!');
+      // Navigate to secure content
     } else {
       console.log('❌ Biometric authentication not available:', sensorInfo.error);
       // Show alternative authentication method
     }
   } catch (error) {
-    console.error('💥 Authentication error:', error);
+    const code = (error as { code?: string }).code;
+    if (code === 'USER_CANCEL' || code === 'USER_CANCELED') {
+      console.log('❌ Authentication cancelled');
+    } else {
+      console.error('💥 Authentication error:', error);
+    }
   }
 };
 

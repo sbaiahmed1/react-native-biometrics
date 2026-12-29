@@ -6,11 +6,11 @@ This feature allows you to subscribe to biometric changes on the device, such as
 
 ## Overview
 
-The biometric change detection system monitors the device's biometric state and emits events when changes occur. This is useful for:
+The library records the device's biometric state when `startBiometricChangeDetection()` is called. Each time the app returns to the foreground, the library compares the current state with that record and emits one event if they differ. The record is kept in memory, so the library does not report a change made while the app was not running or while detection was stopped. This is useful for:
 
-- Detecting when users add or remove biometric enrollments
+- Detecting when users add or remove biometric enrollments. Android reliably reports only the first enrollment and the removal of every biometric
 - Monitoring biometric hardware availability
-- Responding to biometric security changes in real-time
+- Responding to biometric changes when the app returns to the foreground
 - Updating UI based on biometric capabilities
 
 **New Architecture Support**: This implementation uses React Native's new architecture (TurboModules) with codegen-generated EventEmitters. It requires the new architecture.
@@ -80,21 +80,34 @@ console.log('Detection stopped');
 
 ```typescript
 interface BiometricChangeEvent {
-  timestamp: number;        // Unix timestamp when the change occurred
-  changeType: string;       // Type of change (see Change Types below)
-  biometryType: string;     // Current biometry type available
-  available: boolean;       // Whether biometrics are currently available
-  enrolled: boolean;        // Whether biometrics are enrolled
+  timestamp: number;        // Time of the check, in Unix epoch milliseconds
+  changeType:               // Type of change (see Change Types below)
+    | 'BIOMETRIC_ENABLED'
+    | 'BIOMETRIC_DISABLED'
+    | 'ENROLLMENT_CHANGED'
+    | 'HARDWARE_UNAVAILABLE'
+    | 'STATE_CHANGED';
+  biometryType: string;     // iOS: 'FaceID', 'TouchID', 'OpticID', 'Biometrics'
+                            // or 'None'. Android: 'Biometrics', 'None',
+                            // 'Unavailable' or 'Unknown'
+  available: boolean;       // Biometrics can be used only when available and
+                            // enrolled are both true
+  enrolled: boolean;        // Whether a biometric is enrolled and can be used.
+                            // On iOS this always equals available
 }
 ```
 
 #### Change Types
 
-- `BIOMETRIC_ENABLED`: Biometrics became available
-- `BIOMETRIC_DISABLED`: Biometrics became unavailable
-- `ENROLLMENT_CHANGED`: Biometric enrollments were added or removed
-- `HARDWARE_UNAVAILABLE`: Biometric hardware became unavailable
-- `STATE_CHANGED`: General state change
+| Change type | iOS | Android |
+|---|---|---|
+| `BIOMETRIC_ENABLED` | Biometrics became usable, for example after the first face or fingerprint was enrolled. | The sensor became available. The event can arrive with nothing enrolled. |
+| `BIOMETRIC_DISABLED` | Biometrics stopped being usable, for example after every face or fingerprint was removed. | The sensor became unavailable. |
+| `ENROLLMENT_CHANGED` | A face or fingerprint was added or removed, and at least one is still enrolled. | The first biometric was enrolled, every biometric was removed, or the number of private keys in the app's Keystore changed. |
+| `HARDWARE_UNAVAILABLE` | The biometry type changed while biometrics stayed usable. | The sensor is still unavailable, and `biometryType` changed. |
+| `STATE_CHANGED` | iOS never sends this type. | The sensor is still unavailable, and the system reports a different status code. |
+
+The same user action gives a different change type on each platform. To learn whether biometrics can be used, read the fields: they can be used when `event.available && event.enrolled`.
 
 ## Usage Example
 
@@ -125,20 +138,16 @@ const MyComponent = () => {
       timestamp: new Date(event.timestamp).toISOString(),
     });
 
-    // Handle different change types
-    switch (event.changeType) {
-      case 'BIOMETRIC_ENABLED':
-        Alert.alert('Biometrics Enabled', 'Biometric authentication is now available');
-        break;
-      case 'BIOMETRIC_DISABLED':
-        Alert.alert('Biometrics Disabled', 'Biometric authentication is no longer available');
-        break;
-      case 'ENROLLMENT_CHANGED':
-        Alert.alert('Enrollment Changed', 'Biometric enrollments have been modified');
-        break;
-      case 'STATE_CHANGED':
-        console.log('Biometric state changed');
-        break;
+    // Read the fields before the change type. The same user action gives a
+    // different change type on iOS and on Android.
+    if (event.enrolled === false) {
+      Alert.alert('Biometrics Unavailable', 'Biometric authentication cannot be used right now');
+    } else if (event.changeType === 'BIOMETRIC_ENABLED') {
+      Alert.alert('Biometrics Enabled', 'Biometric authentication is now available');
+    } else if (event.changeType === 'ENROLLMENT_CHANGED') {
+      Alert.alert('Enrollment Changed', 'The biometric setup of this device may have changed');
+    } else {
+      console.log('Biometric state changed:', event.changeType);
     }
   }, []);
 
@@ -228,15 +237,15 @@ iOS has a sophisticated biometric change detection implementation using Apple's 
 The iOS implementation tracks multiple state indicators:
 
 1. **Availability** (`available`): Whether biometrics can be used
-2. **Biometry Type** (`biometryType`): Face ID, Touch ID, or Optic ID (iOS 17+)
+2. **Biometry Type** (`biometryType`): `'FaceID'`, `'TouchID'`, `'OpticID'` (iOS 17+) or `'Biometrics'` while biometrics can be used, and `'None'` while they cannot
 3. **Domain State** (`domainState`): Cryptographic hash that changes when enrollments change
-4. **Enrolled Count** (`enrolledCount`): Whether any biometrics are enrolled (1 or 0)
+4. **Enrolled Count** (`enrolledCount`): 1 when biometrics can be used and 0 when they cannot. iOS does not expose the number of enrollments, so the event's `enrolled` field always equals `available`
 
 **Change Type Detection:**
 - `BIOMETRIC_ENABLED`: Device transitions from no biometrics to having biometrics available
 - `BIOMETRIC_DISABLED`: Device transitions from biometrics available to unavailable
 - `ENROLLMENT_CHANGED`: Domain state changes (fingerprints/faces added or removed)
-- `HARDWARE_UNAVAILABLE`: Biometry type changes (hardware replaced)
+- `HARDWARE_UNAVAILABLE`: The biometry type changed while biometrics stayed usable
 
 **Advantages over Android:**
 - **Better enrollment detection**: iOS's `evaluatedPolicyDomainState` is a cryptographic hash that changes whenever ANY enrollment is added/removed, making it much more reliable than Android's BiometricManager
@@ -257,35 +266,38 @@ Our Android implementation uses advanced state tracking to detect biometric chan
 - Uses `BiometricManager` API to monitor biometric state
 - Monitors `LifecycleEventListener` to detect when app returns to foreground (similar to iOS)
 - Checks biometric state when app resumes via `onHostResume()` callback
-- Tracks biometric-protected keys in Android KeyStore as a proxy for enrollment changes
+- Stops detection when the app's activity ends. Call `startBiometricChangeDetection()` again when the user opens the app again
+- Compares a count of the private keys in the app's Android Keystore between checks, as a proxy for enrollment changes
 - Monitors hardware availability, enrollment status, and status codes
 
 **Enhanced State Detection:**
 The implementation tracks multiple state indicators to maximize change detection:
 
-1. **Availability** (`available`): Whether biometrics can be used (BIOMETRIC_SUCCESS)
-2. **Enrollment** (`enrolled`): Whether any biometrics are enrolled
-3. **Key Count** (`keyCount`): Number of biometric-protected keys in KeyStore
+1. **Availability** (`available`): Whether the sensor can be used. It is `true` also when nothing is enrolled, so read it together with `enrolled`
+2. **Enrollment** (`enrolled`): Whether a biometric is enrolled and can be used (`BIOMETRIC_SUCCESS`)
+3. **Key Count** (`keyCount`): Number of private keys in the app's Keystore
 4. **Status Code** (`statusCode`): Raw BiometricManager status code
+5. **Biometry Type** (`biometryType`): `'Biometrics'` while the sensor can be used, and `'None'`, `'Unavailable'` or `'Unknown'` while it cannot
 
 **Change Type Detection:**
-- `BIOMETRIC_ENABLED`: Device transitions from no biometrics to having biometrics available
-- `BIOMETRIC_DISABLED`: Device transitions from biometrics available to unavailable
-- `HARDWARE_UNAVAILABLE`: Biometric hardware became unavailable
-- `ENROLLMENT_CHANGED`: KeyStore biometric key count changes
-- `STATE_CHANGED`: Other state changes (e.g. BiometricManager status code changes)
+- `BIOMETRIC_ENABLED`: The sensor became available. The event can arrive with nothing enrolled
+- `BIOMETRIC_DISABLED`: The sensor became unavailable (no hardware, hardware unavailable, or another error status)
+- `HARDWARE_UNAVAILABLE`: The sensor is still unavailable, and `biometryType` changed
+- `ENROLLMENT_CHANGED`: The first biometric was enrolled, every biometric was removed, or the number of private keys in the app's Keystore changed
+- `STATE_CHANGED`: The sensor is still unavailable, and `BiometricManager` reports a different status code
 
 **Platform Limitations:**
 Android's `BiometricManager.canAuthenticate()` has limitations:
 - Returns same status (BIOMETRIC_SUCCESS) whether device has 1 or 5 fingerprints enrolled
-- Cannot detect when additional fingerprints are added to an already-enrolled device: adding a second fingerprint emits no change event
+- Cannot tell when additional fingerprints are added to an already-enrolled device, so do not rely on a change event for a second fingerprint
+  - A second fingerprint still invalidates biometric-only keys. Call [`isKeyValid()`](https://sbaiahmed1.github.io/react-native-biometrics/docs/api/key-management#iskeyvalid) to check whether a key is still usable, for example when the app returns to the foreground
 - Can only reliably detect:
   - First enrollment (None → Enrolled)
   - Complete removal of all enrollments (Enrolled → None)
   - Biometric enable/disable state changes
-- `enrolled` is inferred as `canAuthenticate() != BIOMETRIC_ERROR_NONE_ENROLLED`, so it can read `true` when no biometric hardware exists or the hardware is temporarily unavailable — only `BIOMETRIC_ERROR_NONE_ENROLLED` proves non-enrollment
+- `enrolled` is `true` only when `canAuthenticate()` returns `BIOMETRIC_SUCCESS`. With no hardware, unavailable hardware or nothing enrolled it is `false`
 
-To work around these limitations, we track additional state like KeyStore key counts, but some enrollment changes may still not be detectable.
+The library also compares a count of the private keys in the app's Keystore between checks, and reports a change in that count as `ENROLLMENT_CHANGED`. Treat an event as a hint for the user interface. To learn whether a key still works, call `isKeyValid()`.
 
 ## Best Practices
 
@@ -295,7 +307,7 @@ To work around these limitations, we track additional state like KeyStore key co
 
 3. **Check current state on mount**: When your component mounts, you may want to call `isSensorAvailable()` to get the current biometric state, as the change listener only fires on actual changes.
 
-4. **Debounce rapid changes**: On some devices, multiple events might fire in quick succession. Consider debouncing your event handler if needed.
+4. **Expect one event per return to the foreground**: The library emits at most one event each time the app returns to the foreground. Several changes made during one visit to Settings arrive as one event.
 
 5. **User experience**: Consider showing user-friendly messages when biometric changes are detected, especially for security-related changes.
 
@@ -309,17 +321,26 @@ To work around these limitations, we track additional state like KeyStore key co
 
 ```typescript
 const handleBiometricChange = (event: BiometricChangeEvent) => {
-  if (event.changeType === 'BIOMETRIC_DISABLED') {
-    // Biometrics were disabled - might want to require re-authentication
-    showSecurityAlert('Biometric authentication has been disabled');
+  if (event.enrolled === false) {
+    // No biometric can be used right now - might want to require re-authentication
+    showSecurityAlert('Biometric authentication is not available');
   }
 };
 ```
+
+An event is a hint for the user interface. To learn whether a key still works, call `isKeyValid()` when the app starts and when it returns to the foreground.
 
 ### UI Updates
 
 ```typescript
 const [biometricAvailable, setBiometricAvailable] = useState(false);
+
+// Read the current state once. Events arrive only when something changes.
+useEffect(() => {
+  isSensorAvailable()
+    .then((info) => setBiometricAvailable(info.available))
+    .catch(() => setBiometricAvailable(false));
+}, []);
 
 const handleBiometricChange = (event: BiometricChangeEvent) => {
   setBiometricAvailable(event.available && event.enrolled);
@@ -351,15 +372,17 @@ const handleBiometricChange = (event: BiometricChangeEvent) => {
 
 ### Events Not Firing
 
-1. Ensure you're properly subscribing to events
-2. Check that the subscription is not being garbage collected
-3. Verify that biometric settings are actually changing on the device
+1. Call `startBiometricChangeDetection()` after subscribing. A subscription alone does not receive events
+2. Send the app to the background and bring it back. The library checks only when the app returns to the foreground
+3. Make the change after detection started. The library does not report a change made before that, or while the app was not running
+4. On Android, do not rely on an event when a fingerprint is added to a device that already has one
+5. Check that the app includes the native module. Without it, for example in Expo Go, the subscription never fires and `startBiometricChangeDetection()` rejects with `NATIVE_MODULE_UNAVAILABLE`
 
 ### Multiple Events
 
-1. Some devices may fire multiple events for a single change
-2. Consider debouncing or deduplicating events based on timestamp
-3. Use the `changeType` field to filter relevant events
+1. The library emits at most one event each time the app returns to the foreground
+2. Several changes made during one visit to Settings arrive as one event
+3. Read `available` and `enrolled` to decide what to do. The `changeType` for the same user action differs between iOS and Android
 
 ### Performance
 
@@ -378,7 +401,11 @@ setInterval(async () => {
   // Update UI based on result
 }, 5000);
 
-// New approach - lifecycle-based detection
+// New approach - read the state once, then listen for changes
+isSensorAvailable().then((result) => {
+  // Update UI based on result
+});
+
 subscribeToBiometricChanges((event) => {
   // Update UI based on event
   // Automatically checked when app resumes
@@ -400,7 +427,7 @@ This biometric change detection feature is built using React Native's **new arch
 ```typescript
 export interface Spec extends TurboModule {
   // Event emitter using codegen-generated EventEmitter type
-  readonly onBiometricChange: EventEmitter<BiometricChangeEvent>;
+  readonly onBiometricChange: CodegenTypes.EventEmitter<BiometricChangeEvent>;
 
   // Manual control methods
   startBiometricChangeDetection(): Promise<void>;
@@ -413,9 +440,9 @@ export interface Spec extends TurboModule {
 - Emits events through the codegen-generated `emitOnBiometricChange()`
 
 **3. Shared Implementation** (`ReactNativeBiometricsSharedImpl.kt`):
-- Contains platform-agnostic biometric detection logic
+- Contains the Android detection logic
 - Manages state tracking and change detection
-- Handles lifecycle events (onResume, onPause, onDestroy)
+- Handles lifecycle events (`onHostResume`, `onHostPause`, `onHostDestroy`)
 
 **4. Native iOS Module** (`ReactNativeBiometrics.mm` + `ReactNativeBiometrics.swift`):
 - The Objective-C++ class extends the generated `NativeReactNativeBiometricsSpecBase` and forwards calls to the Swift implementation
@@ -426,84 +453,9 @@ export interface Spec extends TurboModule {
 - Subscribes through the codegen event emitter (`onBiometricChange`)
 - Provides TypeScript type safety
 
-### WritableMap Consumption Pattern
-
-React Native's `WritableMap` has a critical limitation: **it can only be read once**. After reading a value, the map is "consumed" and throws errors on subsequent reads.
-
-**The Problem:**
-```kotlin
-// This crashes!
-val state = getCurrentBiometricState()
-val available = state.getBoolean("available")  // First read - OK
-// ... later ...
-val previousAvailable = state.getBoolean("available")  // Second read - CRASH!
-// Error: "Map already consumed"
-```
-
-**The Solution:**
-1. **Extract all values immediately** before any consumption:
-```kotlin
-val currentAvailable = currentState.getBoolean("available")
-val currentEnrolled = currentState.getBoolean("enrolled")
-val currentKeyCount = currentState.getInt("keyCount")
-val currentStatusCode = currentState.getInt("statusCode")
-```
-
-2. **Use a copy helper** for storing state:
-```kotlin
-private fun copyMap(original: WritableMap): WritableMap {
-  val copy = Arguments.createMap()
-  copy.merge(original)  // Deep copy
-  return copy
-}
-
-// Store a copy, not the original
-lastBiometricState = copyMap(currentState)
-```
-
 ### Enhanced Android State Tracking
 
-To work around Android BiometricManager limitations, we implemented multi-factor state tracking:
-
-```kotlin
-private fun getCurrentBiometricState(): WritableMap {
-  val state = Arguments.createMap()
-  val biometricManager = BiometricManager.from(reactContext)
-  val canAuthenticateResult = biometricManager.canAuthenticate(
-    BiometricManager.Authenticators.BIOMETRIC_WEAK
-  )
-
-  // Basic state
-  val available = canAuthenticateResult == BiometricManager.BIOMETRIC_SUCCESS
-  val enrolled = canAuthenticateResult != BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
-
-  state.putBoolean("available", available)
-  state.putBoolean("enrolled", enrolled)
-  state.putInt("statusCode", canAuthenticateResult)
-  state.putLong("timestamp", System.currentTimeMillis())
-
-  // Enhanced tracking: Count biometric-protected keys
-  var biometricKeyCount = 0
-  val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-  val aliases = keyStore.aliases()
-  while (aliases.hasMoreElements()) {
-    val alias = aliases.nextElement()
-    try {
-      val entry = keyStore.getEntry(alias, null)
-      if (entry is KeyStore.PrivateKeyEntry) {
-        biometricKeyCount++
-      }
-    } catch (e: Exception) {
-      // Key might be inaccessible
-    }
-  }
-  state.putInt("keyCount", biometricKeyCount)
-
-  return state
-}
-```
-
-This multi-factor approach detects more changes than using BiometricManager alone.
+On Android, each reading of the biometric state contains `available`, `enrolled`, `biometryType`, the count of private keys in the app's Keystore and the raw `BiometricManager` status code. The library keeps each reading in a Kotlin data class and compares two readings for equality.
 
 ### Manual Start/Stop Control
 
@@ -558,7 +510,8 @@ override fun invalidate() {
 ├─────────────────────────────────────────────────────────────────┤
 │  ReactNativeBiometricsSharedImpl.kt                             │
 │  - Lifecycle event listener (onHostResume/onHostPause)          │
-│  - State comparison (available, enrolled, keyCount, statusCode) │
+│  - State comparison (available, enrolled, biometryType,         │
+│    keyCount, statusCode)                                        │
 │  - Change type determination                                     │
 │  - Checks biometric state when app resumes                      │
 └──────────────────────────┬──────────────────────────────────────┘
@@ -575,27 +528,15 @@ override fun invalidate() {
 
 ### Debugging and Development
 
-During development, we used extensive debugging to diagnose event flow:
-
-**Debug Strategies:**
-1. **Toast notifications** for module initialization
-2. **Alert dialogs** for biometric state changes
-3. **Console logging** at every critical point
-
-These can be removed or disabled in production builds.
+The native code writes a log line when detection starts, when it stops and when a check finds a change. The lines appear only while debug mode is on. Turn debug mode on with `setDebugMode(true)` in a development build.
 
 ### Known Issues and Workarounds
 
-**Issue 1: Android Cannot Detect Additional Enrollments**
-- **Symptom**: Adding 2nd, 3rd fingerprint not detected
+**Issue 1: Android Might Not Report Additional Enrollments**
+- **Symptom**: An event might not arrive when a second or third fingerprint is added
 - **Cause**: BiometricManager limitation (same status for 1 or 5 fingerprints)
-- **Workaround**: Track KeyStore key count, but still limited
+- **Workaround**: Call `isKeyValid()` to learn whether a key still works
 - **Status**: Platform limitation, no complete solution
-
-**Issue 2: WritableMap Consumption**
-- **Symptom**: "Map already consumed" crashes
-- **Cause**: React Native WritableMap design
-- **Solution**: Extract values immediately, use copyMap helper
 
 ### Performance Considerations
 
@@ -620,7 +561,7 @@ These can be removed or disabled in production builds.
 **Manual Testing:**
 1. Start detection
 2. Go to device Settings → Biometrics
-3. Add/remove fingerprints or face data
+3. Add/remove fingerprints or face data. On Android, enroll the first biometric or remove every one, because other enrollment changes might not produce an event
 4. Return to app (bring to foreground)
 5. Verify events are received when app resumes
 
@@ -634,10 +575,9 @@ These can be removed or disabled in production builds.
 
 Potential enhancements for future versions:
 
-1. **Broadcast Receiver** (Android): Use Android system broadcasts for even more immediate detection (if available)
-2. **Event Batching**: Deduplicate rapid consecutive events on both platforms
-3. **Detailed Change Info**: Include which specific biometric type changed (e.g., "fingerprint 2 added")
-4. **Background Detection** (iOS): Optionally detect changes even when app is in background
+1. **Broadcast Receiver** (Android): Use Android system broadcasts to learn of a change before the app returns to the foreground (if available)
+2. **Detailed Change Info**: Include which specific biometric type changed (e.g., "fingerprint 2 added")
+3. **Background Detection** (iOS): Optionally detect changes even when app is in background
 
 ### Contributing
 

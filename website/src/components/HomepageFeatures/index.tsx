@@ -25,8 +25,8 @@ const FeatureList: FeatureItem[] = [
     emoji: '🔑',
     description: (
       <>
-        Create and manage cryptographic keys (EC256/RSA2048) for secure
-        operations, backed by Secure Enclave and Android Keystore.
+        Create and manage cryptographic keys (EC256/RSA2048), stored in the
+        Android Keystore and the iOS Keychain or Secure Enclave.
       </>
     ),
   },
@@ -55,8 +55,8 @@ const FeatureList: FeatureItem[] = [
     emoji: '🔔',
     description: (
       <>
-        Real-time monitoring of biometric enrollment changes with event-driven
-        updates.
+        Get events for biometric enrollment changes when the app returns to
+        the foreground.
       </>
     ),
   },
@@ -87,7 +87,10 @@ const FeatureList: FeatureItem[] = [
     title: 'Expo Compatible',
     emoji: '🌟',
     description: (
-      <>Works seamlessly with the Expo development workflow.</>
+      <>
+        The library ships an Expo config plugin and runs in development
+        builds, not in Expo Go.
+      </>
     ),
   },
 ];

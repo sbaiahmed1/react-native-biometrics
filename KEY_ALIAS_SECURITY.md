@@ -4,36 +4,41 @@
 
 ## Overview
 
-This document describes the comprehensive security enhancements in the React Native Biometrics library, including configurable app-specific key aliases, advanced key integrity validation, signature verification, and enhanced logging capabilities for security monitoring.
+This document describes configurable key aliases in the React Native Biometrics library. It also covers key integrity validation, signature verification and the logging of the library's calls in development builds.
 
-## Security Issue Fixed
+## Default and custom aliases
 
-### Implementation (Secure)
-- **App-Specific Default**: Each app gets a unique default key alias based on bundle ID (iOS) or package name (Android)
+- **Default Alias**: Key functions that are called without an alias use a default one. `getDefaultKeyAlias()` returns the alias in use.
 - **Configurable Aliases**: Developers can set custom key aliases for different use cases
-- **Isolation**: Each app's biometric keys are properly isolated
+- **Scope**: An alias is the name of a key inside the app's own Keystore or Keychain storage. The operating system keeps the keys of different apps apart, with or without a custom alias.
 
 ## API Changes
 
 ### New Configuration Functions
 
 ```typescript
+import {
+  configure,
+  configureKeyAlias,
+  getDefaultKeyAlias,
+  enableLogging,
+  setLogLevel,
+  LogLevel,
+} from '@sbaiahmed1/react-native-biometrics';
+
 // Configure a custom key alias
 await configureKeyAlias('com.myapp.biometric.main');
 
 // Get the current default key alias
 const defaultAlias = await getDefaultKeyAlias();
 
-// Configure using a config object
+// Configure using a config object. configure() reads keyAlias only.
 await configure({
-  keyAlias: 'com.myapp.biometric.main',
-  keyPrefix: 'com.myapp.secure'
+  keyAlias: 'com.myapp.biometric.main'
 });
 
-// Enable security logging for monitoring
-import { setDebugMode, enableLogging, LogLevel } from '@sbaiahmed1/react-native-biometrics';
-
-await setDebugMode(true);
+// Turn on the library's logger.
+// It records the library's calls in development builds only.
 enableLogging(true);
 setLogLevel(LogLevel.INFO);
 ```
@@ -48,11 +53,14 @@ console.log('Public key:', keyResult.publicKey);
 // Create keys with a specific alias
 await createKeys('com.myapp.biometric.backup');
 
-// Get all keys for audit purposes
-const allKeys = await getAllKeys();
-console.log('Total keys:', allKeys.keys.length);
+// Get the key stored under the default (configured) alias.
+// getAllKeys() does not list keys that are stored under other aliases.
+const defaultKeys = await getAllKeys();
+console.log('Keys under the default alias:', defaultKeys.keys.length);
 
 // Delete keys with default (configured) alias
+// deleteKeys() resolves with { success: true }, also when no key existed.
+// A failed deletion rejects.
 const deleteResult = await deleteKeys();
 console.log('Deletion success:', deleteResult.success);
 
@@ -62,51 +70,60 @@ await deleteKeys('com.myapp.biometric.backup');
 
 ## Default Key Alias Generation
 
+The library uses the default alias when a key function is called without an alias. `getDefaultKeyAlias()` returns the alias in use. Do not hardcode the default alias, because it differs between the platforms.
+
 ### iOS
-- **Format**: `{bundleId}.ReactNativeBiometrics`
-- **Example**: `com.mycompany.myapp.ReactNativeBiometrics`
-- **Storage**: Stored in `UserDefaults` with key `ReactNativeBiometrics_KeyAlias`
+- **Format**: `{bundleId}.ReactNativeBiometricsKey`
+- **Example**: `com.mycompany.myapp.ReactNativeBiometricsKey`
+- **Storage**: A configured alias is saved in `UserDefaults` and stays in effect after the app restarts
 
 ### Android
-- **Format**: `{packageName}.ReactNativeBiometrics`
-- **Example**: `com.mycompany.myapp.ReactNativeBiometrics`
-- **Storage**: Stored in `SharedPreferences` with key `keyAlias`
+- **Format**: Version 1.0.0 uses the fixed name `biometric_key`
+- **Storage**: A configured alias is saved in `SharedPreferences` and stays in effect after the app restarts
 
 ## Migration Guide
 
 ### For Existing Apps
 
-1. **No Action Required**: Existing apps will continue to work with the old hardcoded alias until you explicitly configure a new one.
+1. **Existing keys stay where they are**: Configuring an alias moves no key. A key that was created under another alias is used only when that alias is passed to the key function or set with `configureKeyAlias()`.
 
 2. **Recommended Migration**:
    ```typescript
-   // Get all existing keys
-   const existingKeys = await getAllKeys();
+   const NEW_ALIAS = 'com.myapp.biometric.main';
+
+   // Read the alias in use before the change
+   const oldAlias = await getDefaultKeyAlias();
    
-   // Configure new app-specific alias
-   await configureKeyAlias('com.myapp.biometric.main');
+   // Migrate once. After the migration, the alias in use is the new one.
+   if (oldAlias !== NEW_ALIAS) {
+     // Configure new app-specific alias
+     await configureKeyAlias(NEW_ALIAS);
    
-   // Create new keys with the new alias
-   await createKeys();
+     // Create new keys with the new alias
+     await createKeys();
    
-   // Optionally delete old keys (be careful!)
-   // await deleteKeys('ReactNativeBiometricsKey');
+     // Optionally delete old keys (be careful!)
+     // await deleteKeys(oldAlias);
+   }
    ```
 
 3. **Gradual Migration**:
    ```typescript
-   // Check if old keys exist
-   const allKeys = await getAllKeys();
-   const hasOldKeys = allKeys.keys.some(key => 
-     key.alias === 'ReactNativeBiometricsKey'
-   );
+   const NEW_ALIAS = 'com.myapp.biometric.main';
+   const aliasInUse = await getDefaultKeyAlias();
+
+   if (aliasInUse !== NEW_ALIAS) {
+     // The new alias is not configured yet.
+     // Check if a key exists under the alias in use.
+     const hasOldKeys = await keyExists();
    
-   if (hasOldKeys) {
-     // Use old keys for now, migrate later
-     console.log('Using legacy keys');
-   } else {
-     // Configure new alias for new installations
-     await configureKeyAlias('com.myapp.biometric.main');
+     if (hasOldKeys) {
+       // Use old keys for now, migrate later
+       console.log('Using legacy keys');
+     } else {
+       // Configure new alias for new installations
+       await configureKeyAlias(NEW_ALIAS);
+     }
    }
    ```
 
@@ -115,7 +132,8 @@ await deleteKeys('com.myapp.biometric.backup');
 ### Key Integrity Validation
 
 ```typescript
-// Comprehensive key integrity check
+// Make a test signature with the key and verify it.
+// A key that requires authentication shows a prompt.
 const integrityResult = await validateKeyIntegrity('com.myapp.biometric.main');
 
 if (integrityResult.valid) {
@@ -124,22 +142,23 @@ if (integrityResult.valid) {
   console.log('Key accessible:', integrityResult.integrityChecks.keyAccessible);
   console.log('Signature test:', integrityResult.integrityChecks.signatureTestPassed);
 } else {
-  console.error('Key integrity compromised:', integrityResult.error);
+  // Also reached when there is no key or when the user cancels the prompt
+  console.error('Key check did not pass:', integrityResult.error);
 }
 ```
 
 ### Signature Verification
 
 ```typescript
-// Generate and verify signatures for data integrity
+// Sign a value, then check the signature on the device
 const data = 'sensitive transaction data';
 
-// Generate signature
+// Generate signature. A key that requires authentication shows a prompt.
 const signatureResult = await verifyKeySignature('com.myapp.biometric.main', data);
 if (signatureResult.success && signatureResult.signature) {
   const signature = signatureResult.signature;
   
-  // Later, validate the signature
+  // Later, check the signature with the public key stored on this device
   const validationResult = await validateSignature(
     'com.myapp.biometric.main',
     data,
@@ -147,9 +166,11 @@ if (signatureResult.success && signatureResult.signature) {
   );
   
   if (validationResult.valid) {
-    console.log('Data integrity verified');
+    console.log('Signature matches the data');
   } else {
-    console.error('Data may have been tampered with');
+    // The signature does not match, or the check could not run,
+    // for example because the key is missing
+    console.error('Signature check did not pass:', validationResult.error);
   }
 }
 ```
@@ -157,31 +178,36 @@ if (signatureResult.success && signatureResult.signature) {
 ### Key Attributes and Security Level
 
 ```typescript
-// Get detailed key attributes for security assessment
+// Read the algorithm of a key and whether it requires authentication
 const keyAttributes = await getKeyAttributes('com.myapp.biometric.main');
 
 if (keyAttributes.exists && keyAttributes.attributes) {
   const attrs = keyAttributes.attributes;
   console.log('Algorithm:', attrs.algorithm);
-  console.log('Key size:', attrs.keySize);
-  console.log('Security level:', attrs.securityLevel);
-  console.log('Hardware-backed:', attrs.hardwareBacked);
   console.log('User auth required:', attrs.userAuthenticationRequired);
-  console.log('Creation date:', attrs.creationDate);
 }
+
+// Read the key size, the security level and the hardware backing
+// from validateKeyIntegrity(). It makes a test signature,
+// so a key that requires authentication shows a prompt.
+const integrity = await validateKeyIntegrity('com.myapp.biometric.main');
+console.log('Key size:', integrity.keyAttributes?.keySize);
+console.log('Security level:', integrity.keyAttributes?.securityLevel);
+console.log('Hardware-backed:', integrity.integrityChecks.hardwareBacked);
 ```
 
 ## Security Best Practices
 
 ### 1. Use Descriptive Key Aliases
 ```typescript
+// configureKeyAlias() keeps one alias. Each call replaces the one before.
+
 // Good: Descriptive and app-specific
 await configureKeyAlias('com.myapp.biometric.login');
-await configureKeyAlias('com.myapp.biometric.payment');
 
-// Avoid: Generic or potentially conflicting
-await configureKeyAlias('biometric');
-await configureKeyAlias('key');
+// Avoid: Generic names that do not say what the key is for
+// await configureKeyAlias('biometric');
+// await configureKeyAlias('key');
 ```
 
 ### 2. Multiple Key Aliases for Different Purposes
@@ -240,70 +266,53 @@ const rotateKeys = async () => {
 
 ## Validation Rules
 
-### Key Alias Requirements
-- **Minimum Length**: 3 characters
-- **Maximum Length**: 100 characters
-- **Allowed Characters**: Letters, numbers, dots, hyphens, underscores
-- **Pattern**: Must match `^[a-zA-Z0-9._-]+$`
-
-### Examples
-```typescript
-// Valid aliases
-'com.myapp.biometric'
-'myapp_biometric_key'
-'biometric-key-v1'
-'app.biometric.2024'
-
-// Invalid aliases
-''                    // Too short
-'a'                   // Too short
-'key with spaces'     // Contains spaces
-'key@domain.com'      // Contains @
-'key#1'              // Contains #
-```
+`configureKeyAlias()` rejects only an empty string, with the message `Key alias cannot be empty`. The error code is `EMPTY_KEY_ALIAS` on iOS and `INVALID_KEY_ALIAS` on Android. If the app needs a format for its aliases, check the alias in the app before the call, because the library does not check its length or its characters.
 
 ## Error Handling and Security Monitoring
 
 ### Enhanced Error Handling
 
 ```typescript
-import { logger, getLogs, clearLogs } from '@sbaiahmed1/react-native-biometrics';
+import { configureKeyAlias, enableLogging, logger, getLogs, clearLogs } from '@sbaiahmed1/react-native-biometrics';
 
-try {
-  await configureKeyAlias('com.myapp.biometric');
-} catch (error) {
-  if (error.message.includes('Invalid key alias')) {
-    // Handle validation error
-    logger.error('Key alias format is invalid', 'configureKeyAlias', error);
-  } else if (error.message.includes('Key already exists')) {
-    // Handle key collision
-    logger.warn('Key alias already in use', 'configureKeyAlias', error);
-  } else {
-    // Handle other errors
-    logger.error('Failed to configure key alias', 'configureKeyAlias', error);
+const setKeyAlias = async (alias: string) => {
+  try {
+    await configureKeyAlias(alias);
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code === 'EMPTY_KEY_ALIAS' || code === 'INVALID_KEY_ALIAS') {
+      // The alias was an empty string.
+      // The code is EMPTY_KEY_ALIAS on iOS and INVALID_KEY_ALIAS on Android.
+      logger.error('Key alias is empty', 'configureKeyAlias', error as Error);
+    } else {
+      // Handle other errors
+      logger.error('Failed to configure key alias', 'configureKeyAlias', error as Error);
+    }
   }
-}
+};
 ```
 
 ### Security Event Logging
+
+The JavaScript logger records the library's own calls only in development builds.
 
 ```typescript
 // Monitor security events
 const monitorSecurityEvents = async () => {
   try {
-    // Enable comprehensive logging
-    await setDebugMode(true);
+    // Turn on the library's logger
+    enableLogging(true);
     
     // Perform security operations
     await createKeys('com.myapp.secure.key');
     const integrity = await validateKeyIntegrity('com.myapp.secure.key');
     
-    // Get security logs for analysis
+    // Get the entries of these calls. The context of an entry is the name
+    // of the library function that was called.
     const logs = getLogs();
     const securityLogs = logs.filter(log => 
-      log.context?.includes('security') || 
-      log.context?.includes('integrity') ||
-      log.context?.includes('signature')
+      log.context === 'createKeys' ||
+      log.context === 'validateKeyIntegrity'
     );
     
     // Send to security monitoring system
@@ -312,7 +321,7 @@ const monitorSecurityEvents = async () => {
     // Clear logs after processing
     clearLogs();
   } catch (error) {
-    logger.error('Security monitoring failed', 'monitorSecurityEvents', error);
+    logger.error('Security monitoring failed', 'monitorSecurityEvents', error as Error);
   }
 };
 ```
@@ -321,44 +330,36 @@ const monitorSecurityEvents = async () => {
 
 ### Unit Tests
 ```typescript
-// Test key alias validation
-it('should reject invalid key aliases', async () => {
-  await expect(configureKeyAlias('')).rejects.toThrow('Invalid key alias');
-  await expect(configureKeyAlias('a')).rejects.toThrow('Invalid key alias');
-  await expect(configureKeyAlias('key with spaces')).rejects.toThrow('Invalid key alias');
+// These tests call the native module.
+// Run them on a device, an emulator or a simulator.
+// Without the native module, every call rejects with
+// NATIVE_MODULE_UNAVAILABLE.
+
+// Test key alias validation: the library rejects only an empty alias
+it('should reject an empty key alias', async () => {
+  await expect(configureKeyAlias('')).rejects.toThrow('Key alias cannot be empty');
 });
 
 // Test key isolation
 it('should isolate keys by alias', async () => {
-  await createKeys('alias1');
-  await createKeys('alias2');
+  // Keys without an authentication requirement need no enrolled biometric
+  await createKeysWithOptions({ keyAlias: 'alias1', requireAuthentication: false });
+  await createKeysWithOptions({ keyAlias: 'alias2', requireAuthentication: false });
   
-  const keys = await getAllKeys();
-  expect(keys.keys).toHaveLength(2);
+  expect(await keyExists('alias1')).toBe(true);
+  expect(await keyExists('alias2')).toBe(true);
   
   await deleteKeys('alias1');
-  const remainingKeys = await getAllKeys();
-  expect(remainingKeys.keys).toHaveLength(1);
-  expect(remainingKeys.keys[0].alias).toBe('alias2');
+  expect(await keyExists('alias1')).toBe(false);
+  expect(await keyExists('alias2')).toBe(true);
 });
 ```
 
 ## Performance Considerations
 
-- **Configuration Persistence**: Key alias configuration is persisted locally and loaded once during module initialization
+- **Configuration Persistence**: Key alias configuration is persisted locally. iOS loads it once when the module starts, and Android reads it when a key function needs it
 - **No Network Calls**: All key alias operations are local
 - **Minimal Overhead**: Key alias resolution adds negligible performance overhead
-
-## Security Audit Checklist
-
-- ✅ Hardcoded key aliases removed
-- ✅ App-specific default aliases implemented
-- ✅ Key alias validation implemented
-- ✅ Secure storage for configuration
-- ✅ Cross-app key isolation verified
-- ✅ Migration path documented
-- ✅ Error handling implemented
-- ✅ Input validation added
 
 ## Security Compliance and Auditing
 
@@ -377,23 +378,24 @@ const validateSecurityCompliance = async (keyAlias: string) => {
   };
   
   try {
-    // Check key existence and attributes
+    // Check key existence and the authentication requirement
     const attributes = await getKeyAttributes(keyAlias);
     if (attributes.exists) {
       compliance.keyExists = true;
-      compliance.hardwareBacked = attributes.attributes?.hardwareBacked || false;
       compliance.userAuthRequired = attributes.attributes?.userAuthenticationRequired || false;
-      compliance.securityLevel = attributes.attributes?.securityLevel || 'unknown';
     }
     
-    // Validate key integrity
+    // Validate key integrity. This makes a test signature,
+    // so a key that requires authentication shows a prompt.
     const integrity = await validateKeyIntegrity(keyAlias);
-    compliance.integrityValid = integrity.valid;
+    compliance.integrityValid = integrity.valid === true;
     compliance.signatureWorking = integrity.integrityChecks.signatureTestPassed;
+    compliance.hardwareBacked = integrity.integrityChecks.hardwareBacked;
+    compliance.securityLevel = integrity.keyAttributes?.securityLevel || 'unknown';
     
     return compliance;
   } catch (error) {
-    logger.error('Security compliance check failed', 'validateSecurityCompliance', error);
+    logger.error('Security compliance check failed', 'validateSecurityCompliance', error as Error);
     return compliance;
   }
 };
@@ -402,31 +404,38 @@ const validateSecurityCompliance = async (keyAlias: string) => {
 ### Audit Trail
 
 ```typescript
+import { getLogs, logger, LogLevel, type LogEntry } from '@sbaiahmed1/react-native-biometrics';
+
+// getAllKeys() returns only the key under one alias and cannot list
+// the app's keys. Keep the aliases that the app uses in a list.
+const KEY_ALIASES = ['com.myapp.biometric.login', 'com.myapp.biometric.payment'];
+
+type Compliance = Awaited<ReturnType<typeof validateSecurityCompliance>>;
+
 // Generate security audit report
 const generateSecurityAudit = async () => {
   const audit = {
     timestamp: new Date().toISOString(),
-    keys: [],
-    securityEvents: [],
+    keys: [] as { alias: string; compliance: Compliance }[],
+    securityEvents: [] as LogEntry[],
     complianceStatus: 'unknown'
   };
   
   try {
-    // Get all keys for audit
-    const allKeys = await getAllKeys();
-    
-    for (const key of allKeys.keys) {
-      const compliance = await validateSecurityCompliance(key.alias);
+    // Check every alias that the app uses
+    for (const alias of KEY_ALIASES) {
+      const compliance = await validateSecurityCompliance(alias);
       audit.keys.push({
-        alias: key.alias,
+        alias,
         compliance
       });
     }
     
-    // Get security-related logs
+    // Get the warning and error entries.
+    // The library records its own calls in development builds only.
     const logs = getLogs();
     audit.securityEvents = logs.filter(log => 
-      log.level === 'error' || log.level === 'warn'
+      log.level === LogLevel.ERROR || log.level === LogLevel.WARN
     );
     
     // Determine overall compliance status.
@@ -448,7 +457,7 @@ const generateSecurityAudit = async () => {
     
     return audit;
   } catch (error) {
-    logger.error('Security audit generation failed', 'generateSecurityAudit', error);
+    logger.error('Security audit generation failed', 'generateSecurityAudit', error as Error);
     return audit;
   }
 };

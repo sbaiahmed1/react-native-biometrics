@@ -5,14 +5,14 @@ sidebar_label: Logging
 
 The library includes a comprehensive centralized logging system for debugging and monitoring biometric operations.
 
-The library only logs in development builds (when `__DEV__` is true). Release builds compile its logging out, so in production these functions don't produce any entries from library calls. See [Development and Release Builds](../guides/logging.md#development-and-release-builds).
+The JavaScript logger records the library's own calls only in development builds (when `__DEV__` is true). In a release build each library call skips its logging, so in production these functions don't produce any entries from library calls. See [Development and Release Builds](../guides/logging.md#development-and-release-builds).
 
 ## `enableLogging()`
 
 Enables or disables the centralized logging system.
 
 ```typescript
-const enableLogging = (enabled: boolean): void => {
+const enableLogging = (enabled: boolean = true): void => {
 };
 ```
 
@@ -25,7 +25,8 @@ enum LogLevel {
   DEBUG = 0,
   INFO = 1,
   WARN = 2,
-  ERROR = 3
+  ERROR = 3,
+  NONE = 4
 }
 
 const setLogLevel = (level: LogLevel): void => {
@@ -44,7 +45,6 @@ type LoggerConfig = {
   prefix: string;
   includeTimestamp: boolean;
   includeContext: boolean;
-  maxStoredLogs: number;
 };
 
 const configureLogger = (config: Partial<LoggerConfig>): void => {
@@ -53,7 +53,7 @@ const configureLogger = (config: Partial<LoggerConfig>): void => {
 
 ## `getLogs()`
 
-Retrieves stored log entries for analysis.
+Retrieves stored log entries for analysis. The logger keeps the 100 most recent entries in memory, and that limit cannot be set.
 
 ```typescript
 type LogEntry = {
@@ -99,8 +99,7 @@ configureLogger({
   useColors: true,
   prefix: '[MyApp]',
   includeTimestamp: true,
-  includeContext: true,
-  maxStoredLogs: 1000
+  includeContext: true
 });
 
 // Perform biometric operations - they will be automatically logged

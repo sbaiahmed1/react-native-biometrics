@@ -16,7 +16,7 @@ const checkBiometrics = async () => {
     if (sensorInfo.available) {
       console.log('✅ Biometric authentication available');
       console.log('📱 Type:', sensorInfo.biometryType);
-      // Possible values: 'Biometrics' (Android), 'FaceID', 'TouchID', 'OpticID' (iOS), 'None', 'Unknown'
+      // 'FaceID', 'TouchID' or 'OpticID' on iOS, 'Biometrics' on Android
     } else {
       console.log('❌ Biometric authentication not available');
       console.log('🚫 Reason:', sensorInfo.error);
@@ -29,23 +29,25 @@ const checkBiometrics = async () => {
 
 ## Simple Authentication
 
-Perform basic biometric authentication with a custom message.
+Show a biometric prompt with a custom message. On Android, when no biometric can be used, the prompt asks for the device PIN, pattern or password instead.
 
 ```typescript
 import { simplePrompt } from '@sbaiahmed1/react-native-biometrics';
 
 const authenticate = async () => {
   try {
-    const result = await simplePrompt('Please authenticate to continue');
+    // The promise rejects when authentication fails or the user cancels.
+    await simplePrompt('Please authenticate to continue');
 
-    if (result.success) {
-      console.log('✅ Authentication successful!');
-      // Proceed with authenticated action
-    } else {
-      console.log('❌ Authentication failed or cancelled');
-    }
+    console.log('✅ Authentication successful!');
+    // Proceed with authenticated action
   } catch (error) {
-    console.error('💥 Authentication error:', error);
+    const code = (error as { code?: string }).code;
+    if (code === 'USER_CANCEL' || code === 'USER_CANCELED') {
+      console.log('❌ Authentication cancelled');
+    } else {
+      console.error('💥 Authentication error:', error);
+    }
   }
 };
 ```
@@ -69,28 +71,26 @@ import { authenticateWithOptions } from '@sbaiahmed1/react-native-biometrics';
 
 const enhancedAuth = async () => {
   try {
-    const result = await authenticateWithOptions({
+    await authenticateWithOptions({
       title: '🔐 Secure Login',
       subtitle: 'Verify your identity',
       description: 'Use your biometric to access your account securely',
-      cancelLabel: 'Cancel',
-      fallbackLabel: 'Use Password',
+      cancelLabel: 'Cancel',           // Android ignores it with device credentials
+      fallbackLabel: 'Use Password',   // iOS only
       allowDeviceCredentials: true,    // Allow PIN/password fallback
       disableDeviceFallback: false,    // Enable fallback options
     });
 
-    if (result.success) {
-      console.log('✅ Authentication successful!');
-      // User authenticated successfully
-      navigateToSecureArea();
-    } else {
-      console.log('❌ Authentication failed:', result.error);
-      console.log('🔢 Error code:', result.errorCode);
-      // Handle authentication failure
-      handleAuthFailure(result.errorCode);
-    }
+    console.log('✅ Authentication successful!');
+    // User authenticated successfully
+    navigateToSecureArea();
   } catch (error) {
-    console.error('💥 Authentication error:', error);
+    // The promise rejects when authentication fails or the user cancels.
+    const { code, message } = error as { code?: string; message?: string };
+    console.log('❌ Authentication failed:', message);
+    console.log('🔢 Error code:', code);
+    // A cancel is 'USER_CANCEL' on iOS and 'USER_CANCELED' on Android.
+    handleAuthFailure(code);
   }
 };
 

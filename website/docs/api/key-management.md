@@ -2,7 +2,7 @@
 title: Key Management
 ---
 
-**Important note:** RSA keys are stored in the regular keychain (not Secure Enclave on iOS) and may have different security characteristics compared to EC256 keys. For maximum security, EC256 keys are recommended as they can leverage hardware-backed storage when available.
+**Important note:** On iOS, RSA keys are stored in the regular Keychain, not in the Secure Enclave. On Android, both key types are stored in the Android Keystore. For hardware-backed keys on both platforms, use EC256 keys.
 
 ## `createKeys()`
 
@@ -15,10 +15,10 @@ const createKeys = (
   biometricStrength?: BiometricStrength,
   allowDeviceCredentials?: boolean,
   failIfExists?: boolean
-): Promise<KeyResult> => {
+): Promise<KeyCreationResult> => {
 };
 
-type KeyResult = {
+type KeyCreationResult = {
   publicKey: string;         // Base64 X.509 SPKI DER
 }
 ```
@@ -27,7 +27,7 @@ type KeyResult = {
 
 - `keyAlias` (optional): Custom key identifier. If not provided, uses the configured default alias.
 - `keyType` (optional): Type of cryptographic key to generate. Defaults to `'ec256'` on iOS and `'rsa2048'` on Android.
-- `biometricStrength` (optional): Uses `BiometricStrength.Strong` or `BiometricStrength.Weak`. On iOS, `Strong` binds new keys to `.biometryCurrentSet`; `Weak`/unset uses `.biometryAny` for backward compatibility.
+- `biometricStrength` (optional): Uses `BiometricStrength.Strong` or `BiometricStrength.Weak`. On iOS, `Strong` binds new keys to `.biometryCurrentSet`; `Weak`/unset uses `.biometryAny` for backward compatibility. On Android, the value has no effect on the key.
 - `allowDeviceCredentials` (optional, default `false`): When `true`, the key can be unlocked by biometrics OR device credentials (PIN/passcode). On iOS this uses `.userPresence` to allow passcode fallback; on Android this requires API 30+.
 - `failIfExists` (optional, default `false`): When `true`, rejects with `KEY_ALREADY_EXISTS` if a key with the alias already exists instead of overwriting it.
 
@@ -44,7 +44,7 @@ type KeyResult = {
 | Behavior | iOS | Android |
 |----------|-----|---------|
 | **Biometric prompt during `createKeys()`** | Silent - no prompt shown | Silent - no prompt shown |
-| **Key storage** | EC256 uses Secure Enclave; RSA uses regular Keychain | Android Keystore (hardware-backed when available) |
+| **Key storage** | EC256 uses the Secure Enclave on a device. RSA uses the regular Keychain | Android Keystore (TEE, or StrongBox when the device has it) |
 | **Authentication requirement** | Enforced when the key is used (e.g. `verifyKeySignature()`) | Enforced when the key is used (e.g. `verifyKeySignature()`) |
 | **Requirement at creation time** | A device passcode must be set | A strong (Class 3) biometric must be enrolled — or a device credential when `allowDeviceCredentials: true` (API 30+) |
 
@@ -62,13 +62,14 @@ const result = await createKeys();
 console.log('Keys created:', result.publicKey);
 
 // Create keys with specific type
-const rsaKeys = await createKeys(undefined, 'rsa2048');
-const ecKeys = await createKeys(undefined, 'ec256');
+// Each call replaces the key already stored under the same alias, so use one alias per key.
+const rsaKeys = await createKeys('com.myapp.rsa', 'rsa2048');
+const ecKeys = await createKeys('com.myapp.ec', 'ec256');
 ```
 
 ## `createKeysWithOptions()`
 
-Options-object variant of `createKeys` with one additional capability: `requireAuthentication: false` creates a Keystore/Keychain-backed key that can sign **without any biometric prompt** (see [`sign()`](#sign)).
+Options-object variant of `createKeys` with two additional options. `requireAuthentication: false` creates a Keystore/Keychain-backed key that can sign **without any biometric prompt** (see [`sign()`](#sign)). `useStrongBox: false` keeps an Android key out of StrongBox.
 
 ```typescript
 const createKeysWithOptions = (options?: {
@@ -79,13 +80,13 @@ const createKeysWithOptions = (options?: {
   allowDeviceCredentials?: boolean;        // ignored when requireAuthentication is false
   failIfExists?: boolean;
   useStrongBox?: boolean;                  // Android only, default true
-}): Promise<KeyResult> => {
+}): Promise<KeyCreationResult> => {
 };
 ```
 
 With `requireAuthentication: false`:
 
-- The private key remains non-exportable in the Android Keystore / iOS Keychain, but using it never requires user authentication. Non-exportability is guaranteed on all paths; hardware residency depends on platform and key type — Android keys are TEE/StrongBox-backed, iOS EC keys use the Secure Enclave on device, while iOS RSA keys live in the regular Keychain without hardware protection.
+- The key is stored in the Android Keystore / iOS Keychain, and using it never requires user authentication. The library has no function that returns a private key. Android Keystore keys and iOS Secure Enclave keys cannot be exported from the hardware. Hardware residency depends on platform and key type — Android keys are TEE/StrongBox-backed, iOS EC keys use the Secure Enclave on device, while iOS RSA keys live in the regular Keychain without hardware protection.
 - No biometric enrollment or passcode is required at creation time on either platform (iOS uses `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, so the key is only usable while the device is unlocked).
 
 **Example:**
@@ -98,7 +99,7 @@ const result = await createKeysWithOptions({
 });
 ```
 
-**Opting out of StrongBox (Android):** by default, keys go into StrongBox when the device has one, with a TEE fallback if StrongBox generation fails. On some devices StrongBox rejects valid auth tokens, so `signWithOptions()` and `verifyKeySignature()` fail with `KEY_USER_NOT_AUTHENTICATED` right after a successful prompt ([#112](https://github.com/sbaiahmed1/react-native-biometrics/issues/112)). Pass `useStrongBox: false` to create the key in the TEE instead. The key stays hardware-backed and non-exportable, but StrongBox isolates it more strongly, so only opt out on devices where StrongBox misbehaves. The option takes effect at creation; recreate the key to change it. iOS ignores it.
+**Opting out of StrongBox (Android):** by default, keys go into StrongBox when the device has one, with a TEE fallback if StrongBox generation fails. On some devices StrongBox rejects valid auth tokens, so `signWithOptions()` and `verifyKeySignature()` fail with `KEY_USER_NOT_AUTHENTICATED` right after a successful prompt ([#112](https://github.com/sbaiahmed1/react-native-biometrics/issues/112)). Pass `useStrongBox: false` to create the key in the TEE instead. The key stays hardware-backed and non-exportable, but StrongBox isolates it more strongly, so opt out only where StrongBox misbehaves or where a SHA-512 signature is required. The option takes effect at creation; recreate the key to change it. iOS ignores it.
 
 ```javascript
 const result = await createKeysWithOptions({
@@ -121,6 +122,8 @@ A key that exists isn't always usable. On Android, `keyExists()` keeps returning
 ## `isKeyValid()`
 
 Checks whether the key for the alias can still sign, without triggering any biometric prompt. It signs nothing, and it doesn't create, replace or delete a key.
+
+Available in releases after 1.0.0.
 
 ```typescript
 const isKeyValid = (keyAlias?: string): Promise<boolean> => {
@@ -157,7 +160,7 @@ Without a record, `isKeyValid()` can't detect the invalidated key and resolves `
 
 - Android invalidates a biometric-only key, which is the default, when the user enrolls a new biometric, such as another fingerprint, or removes every enrolled biometric.
 - Android invalidates a key created with `allowDeviceCredentials: true` only when the user removes the screen lock. Removing the screen lock also invalidates a biometric-only key.
-- iOS invalidates a key created with `biometricStrength: BiometricStrength.Strong` and without `allowDeviceCredentials` when the enrolled Face ID or Touch ID set changes. Other keys on iOS keep working when enrollment changes, so `isKeyValid()` returns the same result as `keyExists()` for them.
+- iOS invalidates a key created with `biometricStrength: BiometricStrength.Strong` and without `allowDeviceCredentials` when the set of enrolled biometrics (Face ID, Touch ID or Optic ID) changes. Other keys on iOS keep working when enrollment changes, so `isKeyValid()` returns the same result as `keyExists()` for them.
 - Biometric and screen lock changes don't invalidate a key created with `requireAuthentication: false`.
 
 **Example:**
@@ -208,7 +211,7 @@ enum SignatureAlgorithm {
 }
 ```
 
-**Error codes:** `KEY_NOT_FOUND`, `KEY_REQUIRES_AUTHENTICATION`, `INVALID_ALGORITHM` (algorithm/key-type mismatch), `UNSUPPORTED_ALGORITHM` (e.g. SHA-512 on an Android key minted before SHA-512 support or inside StrongBox), `INVALID_INPUT_ENCODING`.
+**Error codes:** `KEY_NOT_FOUND`, `KEY_REQUIRES_AUTHENTICATION`, `INVALID_ALGORITHM` (algorithm/key-type mismatch), `UNSUPPORTED_ALGORITHM` (e.g. SHA-512 on an Android key minted before SHA-512 support or inside StrongBox), `INVALID_INPUT_ENCODING`. `sign()` can also return `SIGNATURE_CREATION_FAILED`. See [Signing codes](./error-codes.md#signing-codes) for the full list.
 
 **Example:**
 
@@ -216,23 +219,25 @@ enum SignatureAlgorithm {
 const result = await sign({
   keyAlias: 'server-auth-key',
   data: payload,
-  algorithm: SignatureAlgorithm.SHA512withRSA,
+  algorithm: SignatureAlgorithm.SHA256withRSA, // optional; this is the default for an RSA key
 });
 if (result.success) {
   console.log('Signature:', result.signature);
 }
 ```
 
+On Android, a key in StrongBox signs with SHA-256 only. To sign with a SHA-512 algorithm on every Android device, create the key with `useStrongBox: false`. That key is kept in the TEE, which isolates it less strongly than StrongBox.
+
 ## `deleteKeys()`
 
 Deletes previously created cryptographic keys. Optionally accepts a custom key alias.
 
 ```typescript
-const deleteKeys = (keyAlias?: string): Promise<DeleteResult> => {
+const deleteKeys = (keyAlias?: string): Promise<KeyDeletionResult> => {
 };
 
-type DeleteResult = {
-  success: boolean;          // Whether deletion succeeded
+type KeyDeletionResult = {
+  success: boolean;          // Always true: a failed deletion rejects the promise
 }
 ```
 

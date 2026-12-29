@@ -20,7 +20,7 @@ React Native Biometrics supports two types of cryptographic keys for secure biom
 - **Better performance**: Faster key generation and cryptographic operations
 - **Modern security**: Based on elliptic curve cryptography standards
 - **Hardware acceleration**: Optimized support on modern devices
-- **Secure Enclave support**: On iOS, keys are stored in hardware-protected Secure Enclave
+- **Secure Enclave support**: On an iOS device, EC256 keys are stored in the hardware-protected Secure Enclave
 
 **Use Cases:**
 - New applications without legacy constraints
@@ -29,7 +29,7 @@ React Native Biometrics supports two types of cryptographic keys for secure biom
 - When hardware security is prioritized
 
 **Platform Behavior:**
-- **iOS**: Default key type, stored in Secure Enclave when available
+- **iOS**: Default key type, stored in the Secure Enclave on a device
 - **Android**: Supported, stored in Android Keystore
 
 ### RSA2048 (RSA 2048-bit)
@@ -61,11 +61,11 @@ Each platform uses the key type that best leverages its security capabilities:
 
 ### Security Implications
 
-| Platform | Default | Storage Location | Hardware Protection |
+| Platform | Key type | Storage Location | Hardware Protection |
 |----------|---------|------------------|-------------------|
-| iOS | EC256 | Secure Enclave | ✅ Yes (when available) |
+| iOS | EC256 (default) | Secure Enclave | ✅ Yes on a device, no on the Simulator |
 | iOS | RSA2048 | Keychain | ❌ No |
-| Android | RSA2048 | Android Keystore | ✅ Yes |
+| Android | RSA2048 (default) | Android Keystore | ✅ Yes |
 | Android | EC256 | Android Keystore | ✅ Yes |
 
 ## Advanced Usage Patterns
@@ -79,6 +79,7 @@ import { createKeys } from '@sbaiahmed1/react-native-biometrics';
 const ecResult = await createKeys(undefined, 'ec256');
 
 // Force RSA2048 on both platforms (for legacy compatibility)
+// Each call replaces the key already stored under the same alias.
 const rsaResult = await createKeys(undefined, 'rsa2048');
 ```
 
@@ -132,8 +133,8 @@ async function migrateToEC256() {
 
 For device-bound signing without any user interaction — server authentication,
 request signing, attestation — keys can be created with no user-authentication
-requirement. The private key still never leaves the Android Keystore / iOS
-Keychain; only the prompt is removed. Hardware backing follows the same
+requirement. The library still has no function that returns the private
+key. Only the prompt is removed. Hardware backing follows the same
 platform matrix as biometric keys (see the table above): Android keys are
 TEE/StrongBox-backed, iOS EC keys use the Secure Enclave on device, and iOS
 RSA keys reside in the regular Keychain without hardware protection —
@@ -150,7 +151,7 @@ import {
   SignatureAlgorithm,
 } from '@sbaiahmed1/react-native-biometrics';
 
-// 1. Create a hardware-backed key that never prompts
+// 1. Create a key that never prompts (an RSA key is hardware-backed on Android only)
 const { publicKey } = await createKeysWithOptions({
   keyAlias: 'server-auth-key',
   keyType: 'rsa2048',
@@ -167,7 +168,7 @@ const { publicKey: spki } = await getPublicKey('server-auth-key');
 const result = await sign({
   keyAlias: 'server-auth-key',
   data: payload,
-  algorithm: SignatureAlgorithm.SHA512withRSA, // optional, defaults to SHA-256
+  algorithm: SignatureAlgorithm.SHA256withRSA, // optional; this is the default for an RSA key
 });
 
 // 5. Cleanup
@@ -181,8 +182,12 @@ await deleteKeys('server-auth-key');
 - `sign()` never shows a prompt. Called on a biometric-gated key it resolves
   with `{ success: false, errorCode: 'KEY_REQUIRES_AUTHENTICATION' }` — use
   `signWithOptions()` for those keys.
-- The reverse works: `signWithOptions()` on a no-auth key signs silently and
-  resolves with `authType: 0`.
+- The reverse works on a device: `signWithOptions()` on a no-auth key signs
+  without a prompt. On the iOS Simulator, it asks for authentication for
+  every key, and resolves with `success: false` when the Simulator has no
+  enrolled biometric. With `returnAuthType: true`, `authType` is `0` on
+  Android. On iOS, it reports the biometric type of the device, not the
+  method used.
 - On iOS, no-auth keys use `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`:
   they don't depend on a passcode being set, but are unusable while the
   device is locked and never migrate to another device.
@@ -240,7 +245,7 @@ EC256 operations are generally 2-4x faster than RSA2048 for:
 
 ### Key Storage Security
 
-1. **iOS EC256**: Automatically uses Secure Enclave when available
+1. **iOS EC256**: Uses the Secure Enclave on a device
 2. **Android**: Both key types benefit from Android Keystore hardware backing
 3. **Key Aliases**: Use descriptive, unique aliases to avoid conflicts
 
@@ -265,7 +270,7 @@ async function setupBiometrics() {
   }
 }
 
-// Good: Cleanup on logout/uninstall
+// Good: Cleanup on logout
 async function cleanupBiometrics() {
   try {
     await deleteKeys();
@@ -279,14 +284,15 @@ async function cleanupBiometrics() {
 ### Error Handling
 
 ```javascript
-import { createKeys, BiometricError } from '@sbaiahmed1/react-native-biometrics';
+import { createKeys } from '@sbaiahmed1/react-native-biometrics';
 
 async function createKeysWithFallback() {
   try {
     // Try EC256 first (recommended)
     return await createKeys(undefined, 'ec256');
   } catch (error) {
-    if (error.code === 'KeyGenerationFailed') {
+    // Key generation rejects with KEY_CREATION_FAILED on iOS and with CREATE_KEYS_ERROR on Android.
+    if (error.code === 'KEY_CREATION_FAILED' || error.code === 'CREATE_KEYS_ERROR') {
       console.warn('EC256 failed, falling back to RSA2048');
       // Fallback to RSA2048
       return await createKeys(undefined, 'rsa2048');
@@ -301,7 +307,7 @@ async function createKeysWithFallback() {
 ### Common Issues
 
 1. **Key generation fails on older devices**: Use RSA2048 as fallback
-2. **Secure Enclave unavailable**: EC256 will fall back to regular keychain on iOS
+2. **Secure Enclave unavailable**: On an iOS device, the library does not fall back to the regular Keychain for an EC256 key. `createKeys()` rejects with `KEY_CREATION_FAILED` instead. The iOS Simulator has no Secure Enclave, so an EC256 key is a regular Keychain key there.
 3. **Key alias conflicts**: Use unique, descriptive aliases
 4. **Performance issues**: Consider key type and device capabilities
 
@@ -341,13 +347,13 @@ On iOS, key access-control policy is fixed at key creation time:
 - Existing keys remain bound to the policy they were created with.
 - New keys can use:
   - `.biometryAny` (default/backward-compatible)
-  - `.biometryCurrentSet` (use `biometricStrength: 'strong'` during `createKeys`)
+  - `.biometryCurrentSet` (pass `BiometricStrength.Strong` as the third argument of `createKeys`, or as `biometricStrength` in `createKeysWithOptions`)
   - `.userPresence` (when `allowDeviceCredentials` is `true`)
 
 Migration recommendations:
 
 1. Keep existing aliases on `.biometryAny` for compatibility unless stricter behavior is required.
-2. To adopt `.biometryCurrentSet`, roll keys by alias (`deleteKeys` then `createKeys` with `biometricStrength: 'strong'`).
+2. To adopt `.biometryCurrentSet`, roll keys by alias (`deleteKeys`, then `createKeys(alias, keyType, BiometricStrength.Strong)`).
 3. Communicate to users that `.biometryCurrentSet` keys are invalidated after biometric enrollment changes and require key re-enrollment.
 
 ### From Legacy Implementations
@@ -359,14 +365,8 @@ If you're upgrading from an older version that only supported RSA:
 3. **Test thoroughly**: Verify key operations on target devices
 4. **Plan rollback**: Keep RSA2048 as fallback option
 
-### Version Compatibility
-
-- **v3.0+**: Full support for both EC256 and RSA2048
-- **v2.x**: RSA2048 only
-- **v1.x**: Limited key management features
-
 ## Related Documentation
 
-- [Main README](../README.md) - Basic usage and API reference
+- [Main README](../README.md) - Overview and links to the full documentation
 - [Key Alias Security](../KEY_ALIAS_SECURITY.md) - Security considerations for key aliases
 - [Logging Guide](./LOGGING.md) - Debugging and troubleshooting
