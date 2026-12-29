@@ -181,15 +181,19 @@ export type EnrollmentStore = {
 };
 
 // One operation on the key at a time. An enrollment replaces the key, so an
-// approval that ran across one could sign with a key the server does not have,
-// and two enrollments could delete each other's key. Each call waits for the
-// one before it. With several aliases, keep one queue and one record for each.
+// approval that ran across one could sign with a key the server does not have.
+// Each call waits for the one before it. With several aliases, keep one queue,
+// one enrollment and one record for each.
 let last: Promise<unknown> = Promise.resolve();
 function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
   const run = last.then(task);
   last = run.catch(() => undefined);
   return run;
 }
+
+// The enrollment that waits or runs. A second call joins it: a second
+// enrollment of its own would replace the key the server has just stored.
+let enrollment: Promise<void> | undefined;
 
 /**
  * Enrolls this device, or finishes an enrollment whose registration got no
@@ -203,7 +207,7 @@ export function enrollDevice(
   register: Register,
   store: EnrollmentStore
 ): Promise<void> {
-  return oneAtATime(async () => {
+  enrollment ??= oneAtATime(async () => {
     // A registration without an answer comes first. The server may hold that
     // key, so no new key replaces it before the server has answered.
     const saved = await store.read();
@@ -221,7 +225,10 @@ export function enrollDevice(
       throw new Error('The server refused the key');
     }
     await store.write({ state: 'stored' });
+  }).finally(() => {
+    enrollment = undefined;
   });
+  return enrollment;
 }
 
 async function createAndSign(challenge: string, store: EnrollmentStore): Promise<Pending> {
@@ -321,7 +328,7 @@ export function approve(
 
 On `enroll-again`, make the user sign in with their primary credential before a new key is registered. Otherwise whoever just added a fingerprint gets the approval right back. On `finish-enrollment`, call `enrollDevice`: it sends the saved pair again and makes no new key.
 
-Enrollments and approvals run one after another: each call waits for the one before it, so an approval never signs while the key is being replaced.
+Enrollments and approvals run one after another: each call waits for the one before it, so an approval never signs while the key is being replaced. A call of `enrollDevice` while an enrollment waits or runs joins that one, so a double tap makes one key and shows one prompt.
 
 The sample keeps one record about the key in the app's own storage. Before the request it saves the public key and the signature as `pending`, and when the server answers `stored` it saves that. `approve` signs only while the record says `stored`: with a `pending` record it returns `finish-enrollment`, and with no record `enroll-again`. So a key that the server refused, or that a failed cleanup left behind, is never used.
 
