@@ -6,7 +6,7 @@ The repository includes an example app that calls the main functions of the libr
 
 ## Sections
 
-The app has four sections. Swipe sideways, or tap a title, to move between them. Every call to the library shows its result on the bar at the bottom of the screen: press the bar to read the fields that came back.
+The app has four sections. Swipe sideways, or tap a title, to move between them. Every library call made from a section shows its result on the bar at the bottom of the screen: press the bar to read the fields that came back. The showreel shows its results on its own screen.
 
 ### Authenticate
 
