@@ -12,7 +12,7 @@ The app has four sections. Swipe sideways, or tap a title, to move between them.
 
 Source: `example/src/screens/AuthScreen.tsx`
 
-- Checks the sensor with `isSensorAvailable()`, for strong or weak biometrics.
+- Checks the sensor with `isSensorAvailable()`. On Android it can also check for weak biometrics.
 - Shows the simple prompt with `simplePrompt()`.
 - Shows the prompt of `authenticateWithOptions()` in three forms: a fallback to the passcode or the screen lock, strong biometrics, weak biometrics.
 

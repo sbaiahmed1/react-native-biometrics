@@ -343,24 +343,28 @@ export default function AuthScreen() {
           api="isSensorAvailable()"
           onPress={checkSensor}
         />
-        <Row
-          title="Check weak biometrics"
-          api="isSensorAvailable({ Weak })"
-          onPress={() =>
-            run('isSensorAvailable({ Weak })', async () => {
-              const info = await isSensorAvailable({
-                biometricStrength: BiometricStrength.Weak,
-              });
-              return {
-                ok: info.available,
-                title: info.available
-                  ? 'Weak biometrics available'
-                  : 'Weak biometrics unavailable',
-                data: info,
-              };
-            })
-          }
-        />
+        {/* iOS has one strength and ignores the one asked for, so the
+            check for weak biometrics is an Android row. */}
+        {Platform.OS === 'android' ? (
+          <Row
+            title="Check weak biometrics"
+            api="isSensorAvailable({ Weak })"
+            onPress={() =>
+              run('isSensorAvailable({ Weak })', async () => {
+                const info = await isSensorAvailable({
+                  biometricStrength: BiometricStrength.Weak,
+                });
+                return {
+                  ok: info.available,
+                  title: info.available
+                    ? 'Weak biometrics available'
+                    : 'Weak biometrics unavailable',
+                  data: info,
+                };
+              })
+            }
+          />
+        ) : null}
       </Group>
     </Page>
   );

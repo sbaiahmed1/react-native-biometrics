@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import {
   configureLogger,
   getDeviceIntegrityStatus,
@@ -24,67 +24,36 @@ const undetermined = (result: DeviceIntegrityResult) =>
 const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
 
-/** The five checks of the self-test, in the words of the result. */
-const CHECKS: [keyof BiometricTestResult['results'], string][] = [
-  ['sensorAvailable', 'Sensor available'],
-  ['canAuthenticate', 'Can authenticate'],
-  ['hardwareDetected', 'Hardware detected'],
-  ['hasEnrolledBiometrics', 'Biometrics enrolled'],
-  // iOS answers yes for secure hardware without checking anything, so it
-  // is no check there and is not counted. Android answers whether the
-  // sensor needs no security update, which is what the row is named for.
-  ...(Platform.OS === 'android'
-    ? ([['secureHardware', 'Sensor security update']] as [
-        keyof BiometricTestResult['results'],
-        string,
-      ][])
-    : []),
+/**
+ * A value of a result as the library sent it. The three groups of results
+ * below show each field under its own name with its own value, and add no
+ * reading of it: what a field means on iOS and on Android is the library's
+ * to say.
+ */
+const raw = (value: unknown) =>
+  Array.isArray(value) ? list(value.map(String)) : String(value);
+
+/** The fields of the integrity result, in the order they are shown. */
+const INTEGRITY: (keyof DeviceIntegrityResult)[] = [
+  'riskLevel',
+  'isCompromised',
+  'isRooted',
+  'isJailbroken',
+  'hasRuntimeHooks',
+  'isDebuggerAttached',
+  'isKeyguardSecure',
+  'hasSecureHardware',
+  'error',
 ];
 
-type Checks = BiometricTestResult['results'];
-
-/**
- * What a check of the self-test shows about the device, in words. Some of
- * its values do not establish the fact they are named for, and those read
- * "Unknown" or say what was not checked.
- */
-const shown = (key: keyof Checks, results: Checks) => {
-  const word = (fact: boolean | undefined) =>
-    fact === undefined ? 'Unknown' : fact ? 'Yes' : 'No';
-  switch (key) {
-    case 'hasEnrolledBiometrics':
-      // Android answers yes for every state but "none enrolled", also with
-      // no hardware. iOS repeats the sensor check, which fails for other
-      // reasons too. A sensor that can be used does have something
-      // enrolled, and Android's no is the one sure no.
-      return word(
-        results.sensorAvailable
-          ? true
-          : Platform.OS === 'android' && !results.hasEnrolledBiometrics
-            ? false
-            : undefined
-      );
-    case 'hardwareDetected':
-      // Android answers yes for every state but "no hardware", so there a
-      // yes counts only with a sensor that works or with nothing enrolled.
-      return word(
-        !results.hardwareDetected
-          ? false
-          : Platform.OS === 'ios' ||
-              results.sensorAvailable ||
-              !results.hasEnrolledBiometrics
-            ? true
-            : undefined
-      );
-    case 'secureHardware':
-      // Android answers whether the sensor needs no security update, and
-      // no also when that could not be read. It does not say which
-      // hardware is there.
-      return results.secureHardware ? 'Not needed' : 'Needed, or not read';
-    default:
-      return word(results[key]);
-  }
-};
+/** The fields of the diagnostics that the sentence above them leaves out. */
+const DIAGNOSTICS: (keyof DiagnosticInfo)[] = [
+  'biometricCapabilities',
+  'enrolledBiometrics',
+  'securityLevel',
+  'keyguardSecure',
+  'lastError',
+];
 
 export default function DebugScreen({
   onPlayShowreel,
@@ -127,34 +96,21 @@ export default function DebugScreen({
     setDebugMode(false).catch(() => undefined);
   }, []);
 
-  const passed = test ? CHECKS.filter(([key]) => test.results[key]).length : 0;
-  // A check can say no without being an error, so the count decides.
-  const allPassed = passed === CHECKS.length;
-
   return (
     <Page>
       <Card
         label="runBiometricTest()"
-        chip={
-          test
-            ? test.success
-              ? allPassed
-                ? 'passed'
-                : undefined
-              : 'failed'
-            : undefined
-        }
-        word={
-          test ? `${passed} of ${CHECKS.length}` : `${CHECKS.length} checks`
-        }
+        // The library calls the test a success when it has no errors.
+        chip={test ? (test.success ? 'success' : 'no success') : undefined}
+        word={test ? plural(test.errors.length, 'error') : 'Self-test'}
         caption={
           test
-            ? allPassed && test.success
-              ? 'Every check passed on this device.'
-              : `${plural(CHECKS.length - passed, 'check')} did not pass, with ${plural(test.errors.length, 'error')} and ${plural(test.warnings.length, 'warning')}. The console lists them.`
-            : Platform.OS === 'android'
-              ? 'The self-test checks the sensor, the hardware, the enrollment and whether the sensor needs a security update. It shows no prompt.'
-              : 'The self-test checks the sensor, the hardware and the enrollment. It shows no prompt.'
+            ? `And ${plural(test.warnings.length, 'warning')}.${
+                test.errors.length + test.warnings.length > 0
+                  ? ' The console lists them.'
+                  : ''
+              }`
+            : 'Runs the self-test of the library. It shows no prompt.'
         }
       >
         <Pill
@@ -166,13 +122,9 @@ export default function DebugScreen({
             run('runBiometricTest()', async () => {
               const result = await runBiometricTest();
               setTest(result);
-              const yes = CHECKS.filter(([key]) => result.results[key]).length;
               return {
                 ok: result.success,
-                title:
-                  result.success && yes === CHECKS.length
-                    ? 'Every check passed'
-                    : `${yes} of ${CHECKS.length} checks passed, ${plural(result.errors.length, 'error')}, ${plural(result.warnings.length, 'warning')}`,
+                title: `${plural(result.errors.length, 'error')}, ${plural(result.warnings.length, 'warning')}`,
                 data: {
                   ...result.results,
                   errors: result.errors,
@@ -185,15 +137,16 @@ export default function DebugScreen({
       </Card>
 
       {test ? (
-        <Group title="Checks">
-          {CHECKS.map(([key, label]) => (
-            <Fact
-              key={key}
-              label={label}
-              value={shown(key, test.results)}
-              danger={!test.results[key]}
-            />
-          ))}
+        <Group
+          title="Results"
+          note="The values the self-test returned, under the names the library gives them."
+        >
+          {/* iOS sends the fields in no fixed order, so they are sorted. */}
+          {Object.entries(test.results)
+            .sort(([one], [other]) => one.localeCompare(other))
+            .map(([key, value]) => (
+              <Fact key={key} field label={key} value={raw(value)} />
+            ))}
         </Group>
       ) : null}
 
@@ -213,24 +166,19 @@ export default function DebugScreen({
       />
       <View style={styles.afterSentence}>
         <Group>
-          {diagnostics ? (
-            <>
-              <Fact
-                label="Capabilities"
-                value={list(diagnostics.biometricCapabilities)}
-              />
-              <Fact
-                label="Enrolled"
-                value={list(diagnostics.enrolledBiometrics)}
-              />
-              <Fact label="Security level" value={diagnostics.securityLevel} />
-              <Fact
-                label="Screen lock"
-                value={diagnostics.keyguardSecure ? 'Set' : 'Not set'}
-                danger={!diagnostics.keyguardSecure}
-              />
-            </>
-          ) : null}
+          {diagnostics
+            ? DIAGNOSTICS.filter(
+                (key) =>
+                  diagnostics[key] !== undefined && diagnostics[key] !== ''
+              ).map((key) => (
+                <Fact
+                  key={key}
+                  field
+                  label={key}
+                  value={raw(diagnostics[key])}
+                />
+              ))
+            : null}
           <Row
             title="Read diagnostics"
             api="getDiagnosticInfo()"
@@ -254,73 +202,15 @@ export default function DebugScreen({
 
       <Group
         title="Device integrity"
-        note="Looks for root, a jailbreak, runtime hooks such as Frida, and an attached debugger. On Android a device with no screen lock, or with a sensor that needs a security update, counts as compromised too."
+        note="Looks for root, a jailbreak, runtime hooks such as Frida, and an attached debugger. The rows show the fields of the result under their own names."
       >
-        {integrity ? (
-          <>
-            <Fact
-              label="Risk"
-              value={undetermined(integrity) ? 'Unknown' : integrity.riskLevel}
-              danger={!undetermined(integrity) && integrity.isCompromised}
-            />
-            <Fact
-              label="Rooted or jailbroken"
-              value={
-                // A check that failed still fills these fields in.
-                undetermined(integrity) ||
-                (integrity.isRooted === undefined &&
-                  integrity.isJailbroken === undefined)
-                  ? 'Unknown'
-                  : integrity.isRooted || integrity.isJailbroken
-                    ? 'Yes'
-                    : 'No'
-              }
-            />
-            <Fact
-              label="Runtime hooks"
-              value={
-                undetermined(integrity) ||
-                integrity.hasRuntimeHooks === undefined
-                  ? 'Unknown'
-                  : integrity.hasRuntimeHooks
-                    ? 'Found'
-                    : 'None'
-              }
-            />
-            {/* Android also weighs these two, so they show where it sends them. */}
-            {integrity.isKeyguardSecure === undefined ? null : (
-              <Fact
-                label="Screen lock"
-                value={
-                  undetermined(integrity)
-                    ? 'Unknown'
-                    : integrity.isKeyguardSecure
-                      ? 'Set'
-                      : 'Not set'
-                }
-                danger={!undetermined(integrity) && !integrity.isKeyguardSecure}
-              />
-            )}
-            {/* Android's hasSecureHardware says that the sensor needs no
-                security update. It is false too when that could not be
-                read, and it says nothing about which hardware is there. */}
-            {integrity.hasSecureHardware === undefined ? null : (
-              <Fact
-                label="Sensor security update"
-                value={
-                  undetermined(integrity)
-                    ? 'Unknown'
-                    : integrity.hasSecureHardware
-                      ? 'Not needed'
-                      : 'Needed, or not read'
-                }
-                danger={
-                  !undetermined(integrity) && !integrity.hasSecureHardware
-                }
-              />
-            )}
-          </>
-        ) : null}
+        {integrity
+          ? INTEGRITY.filter((key) => integrity[key] !== undefined).map(
+              (key) => (
+                <Fact key={key} field label={key} value={raw(integrity[key])} />
+              )
+            )
+          : null}
         <Row
           title="Check the device"
           api="getDeviceIntegrityStatus()"

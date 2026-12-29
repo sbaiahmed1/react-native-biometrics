@@ -42,9 +42,13 @@ const describe = (event: BiometricChangeEvent) =>
       Platform.OS === 'android'
         ? 'Enrollment or keys changed'
         : 'Enrollment changed',
-    // Both platforms send this when the kind of biometry changed, with the
-    // sensor as available as before.
-    HARDWARE_UNAVAILABLE: 'Biometric hardware changed',
+    // Sent when the kind of biometry changed and the sensor is as
+    // available as before. On Android only an unavailable sensor has more
+    // than one kind, so there it is a sensor that stayed unavailable.
+    HARDWARE_UNAVAILABLE:
+      Platform.OS === 'android'
+        ? 'Sensor unavailable'
+        : 'Biometric hardware changed',
     STATE_CHANGED: 'State changed',
   })[event.changeType];
 
