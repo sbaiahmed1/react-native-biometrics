@@ -3,7 +3,7 @@ title: Non-Biometric Signing (No Prompts)
 sidebar_label: Non-Biometric Signing
 ---
 
-Create Keychain/Keystore-backed RSA or EC keys that sign **without any biometric prompt** — the modern replacement for the `react-native-rsa-native` use case. The library has no function that returns the private key, and the key is hardware-backed where the platform supports it (Android TEE/StrongBox for both key types, iOS Secure Enclave for EC keys; iOS RSA keys reside in the regular Keychain). Only the user-authentication requirement is removed.
+Create Keychain/Keystore-backed RSA or EC keys that sign **without any biometric prompt** — the modern replacement for the `react-native-rsa-native` use case. The library has no function that returns the private key, and the key is hardware-backed where the device supports it. On Android, both key types go into StrongBox when the device has it, and otherwise where the device's Keystore puts them. On an iOS device, EC keys go into the Secure Enclave, and RSA keys reside in the regular Keychain. Only the user-authentication requirement is removed.
 
 ```typescript
 import {
@@ -44,8 +44,8 @@ const deviceBoundSigningExample = async () => {
 };
 ```
 
-On Android, a key in StrongBox signs with SHA-256 only. To sign with a SHA-512 algorithm on every Android device, create the key with `useStrongBox: false`. That key is kept in the TEE, which isolates it less strongly than StrongBox.
+On Android, a key in StrongBox signs with SHA-256 only. To sign with a SHA-512 algorithm on every Android device, create the key with `useStrongBox: false`. That key is kept outside StrongBox, where the device's Keystore puts it. That is usually the TEE, which isolates the key less strongly than StrongBox.
 
-`sign()` never prompts: called on a normal biometric-gated key it resolves with `{ success: false, errorCode: 'KEY_REQUIRES_AUTHENTICATION' }` — use `signWithOptions()` for those. Conversely, `signWithOptions()` on a no-auth key signs without a prompt on a device. On the iOS Simulator, `signWithOptions()` asks for authentication for every key, and resolves with `success: false` when the Simulator has no enrolled biometric. With `returnAuthType: true`, `authType` is `0` on Android. On iOS, it reports the biometric type of the device, not the method used.
+`sign()` never prompts: called on a normal biometric-gated key it resolves with `{ success: false, errorCode: 'KEY_REQUIRES_AUTHENTICATION' }` — use `signWithOptions()` for those. Conversely, `signWithOptions()` on a no-auth key signs without a prompt on a device. On the iOS Simulator, `signWithOptions()` asks for authentication for every key, and resolves with `success: false` when the Simulator cannot authenticate, for example when no biometric is enrolled. With `returnAuthType: true`, `authType` is `0` on Android. On iOS, it reports the biometric type of the device, not the method used.
 
 > 📖 **See the [Cryptographic Keys Guide](../guides/cryptographic-keys.md) for algorithm constraints (SHA-512 availability on Android/StrongBox), key accessibility, and public key format details.**

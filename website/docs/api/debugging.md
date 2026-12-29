@@ -15,16 +15,19 @@ type DiagnosticInfo = {
   osVersion: string;                // Operating system version
   deviceModel: string;              // iOS: a generic name such as 'iPhone'.
                                     // Android: the manufacturer and model
-  biometricCapabilities: string[];  // iOS: the sensor type, such as ['FaceID'],
-                                    // or ['None']. Android: ['None'] when no
+  biometricCapabilities: string[];  // iOS: one item, such as ['FaceID'] or
+                                    // ['None']. The library reads it without
+                                    // checking a policy first, so do not take
+                                    // ['None'] as proof that the device has
+                                    // no sensor. Android: ['None'] when no
                                     // strong biometric can be used, else a list
                                     // set by the Android version, not by the
                                     // device's sensors
   securityLevel: string;            // iOS: always 'SecureHardware'. Android:
                                     // 'Software' when the system reports that a
-                                    // security update is required, else
-                                    // 'SecureHardware'. It is not a test of
-                                    // where keys are stored
+                                    // security update is required or when the
+                                    // check fails, else 'SecureHardware'. It is
+                                    // not a test of where keys are stored
   keyguardSecure: boolean;          // Whether device lock is secure
   enrolledBiometrics: string[];     // iOS: the sensor type, such as ['FaceID'],
                                     // or []. Android: ['Biometric'] or []
@@ -46,7 +49,8 @@ type BiometricTestResult = {
                                     // biometrics enrolled, it is false on iOS
                                     // and true on Android
   results: {
-    sensorAvailable: boolean;         // Biometric sensor availability
+    sensorAvailable: boolean;         // Whether biometrics can be used. Android:
+                                      // strong (Class 3) biometrics only
     canAuthenticate: boolean;         // Authentication capability
     hardwareDetected: boolean;        // Hardware detection
     hasEnrolledBiometrics: boolean;   // iOS: the same value as sensorAvailable.
@@ -54,8 +58,9 @@ type BiometricTestResult = {
                                       // reports that nothing is enrolled
     secureHardware: boolean;          // iOS: always true. Android: false when
                                       // the system reports that a security
-                                      // update is required. It is not a test
-                                      // of where keys are stored
+                                      // update is required or when the check
+                                      // fails. It is not a test of where keys
+                                      // are stored
   };
   errors: string[];                 // Critical errors found
   warnings: string[];               // Non-critical warnings

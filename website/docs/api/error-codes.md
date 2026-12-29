@@ -9,7 +9,7 @@ Error codes are platform-specific. iOS and Android often use different names for
 - **Rejected promise, code in `error.code`:** `simplePrompt()`, `authenticateWithOptions()`, `createKeys()`, `createKeysWithOptions()`, `deleteKeys()`, `getPublicKey()`, `isKeyValid()`, `getAllKeys()` and `configureKeyAlias()`.
 - **Resolved result, code in `result.errorCode`:** `isSensorAvailable()` (with `available: false`), `signWithOptions()`, `verifyKeySignature()` and `sign()` (with `success: false`), and `getKeyAttributes()` on iOS.
 
-`validateKeyIntegrity()` and `validateSignature()` report failures only as an `error` message, without a code.
+`validateKeyIntegrity()` and `validateSignature()` report failures only as an `error` message, without a code. On Android, `validateSignature()` resolves with `valid: false` and no `error` when the signature does not match.
 
 ```typescript
 try {

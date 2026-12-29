@@ -65,7 +65,8 @@ const FeatureList: FeatureItem[] = [
     emoji: '🏗️',
     description: (
       <>
-        Automatic use of Android StrongBox hardware security with TEE fallback.
+        Automatic use of Android StrongBox hardware security, with a fallback
+        to the device's default Keystore.
       </>
     ),
   },

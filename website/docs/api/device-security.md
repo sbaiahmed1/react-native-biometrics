@@ -18,7 +18,7 @@ type DeviceIntegrityResult = {
   hasSecureHardware?: boolean;  // 🤖 ANDROID ONLY: false when Android reports that strong biometrics need a security update, or when the check failed
 
   // Cross-platform properties
-  hasRuntimeHooks?: boolean;    // 🤖🍎 Whether a sign of an instrumentation framework was found: a hooking library loaded in the process, a frida-server file (Android only), or a listener on the default frida-server port
+  hasRuntimeHooks?: boolean;    // 🤖🍎 Whether a sign of an instrumentation framework was found: a hooking library loaded in the process, a Frida server or gadget file (Android only), or a listener on the default frida-server port
   isDebuggerAttached?: boolean; // 🤖🍎 Whether a debugger is attached — informational only, does NOT affect isCompromised (debuggers are routine in development)
   runtimeHookDetails?: {        // 🤖🍎 Per-framework breakdown of the hook detection
     fridaDetected: boolean;     // 🤖 Frida files, mapped Frida libraries, or the default server port detected. 🍎 Frida, Substrate or Cycript libraries, or the default server port detected

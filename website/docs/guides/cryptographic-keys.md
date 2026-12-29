@@ -65,10 +65,10 @@ Each platform uses the key type that best leverages its security capabilities:
 
 | Platform | Key type | Storage Location | Hardware Protection |
 |----------|---------|------------------|-------------------|
-| iOS | EC256 (default) | Secure Enclave | ✅ Yes on a device, no on the Simulator |
+| iOS | EC256 (default) | Secure Enclave on a device, regular Keychain on the Simulator | ✅ Yes on a device, no on the Simulator |
 | iOS | RSA2048 | Keychain | ❌ No |
-| Android | RSA2048 (default) | Android Keystore | ✅ Yes |
-| Android | EC256 | Android Keystore | ✅ Yes |
+| Android | RSA2048 (default) | Android Keystore | Depends on the device. Read `integrityChecks.hardwareBacked` from `validateKeyIntegrity()` |
+| Android | EC256 | Android Keystore | Depends on the device. Read `integrityChecks.hardwareBacked` from `validateKeyIntegrity()` |
 
 ## Advanced Usage Patterns
 
@@ -138,7 +138,8 @@ request signing, attestation — keys can be created with no user-authentication
 requirement. The library still has no function that returns the private
 key. Only the prompt is removed. Hardware backing follows the same
 platform matrix as biometric keys (see the table above): Android keys are
-TEE/StrongBox-backed, iOS EC keys use the Secure Enclave on device, and iOS
+in StrongBox when the device has it and otherwise where the device's
+Keystore puts them, iOS EC keys use the Secure Enclave on device, and iOS
 RSA keys reside in the regular Keychain without hardware protection —
 non-exportable via the API, but not hardware-resident. This covers the use
 cases previously served by `react-native-rsa-native`.
@@ -186,10 +187,10 @@ await deleteKeys('server-auth-key');
   `signWithOptions()` for those keys.
 - The reverse works on a device: `signWithOptions()` on a no-auth key signs
   without a prompt. On the iOS Simulator, it asks for authentication for
-  every key, and resolves with `success: false` when the Simulator has no
-  enrolled biometric. With `returnAuthType: true`, `authType` is `0` on
-  Android. On iOS, it reports the biometric type of the device, not the
-  method used.
+  every key, and resolves with `success: false` when the Simulator cannot
+  authenticate, for example when no biometric is enrolled. With
+  `returnAuthType: true`, `authType` is `0` on Android. On iOS, it reports
+  the biometric type of the device, not the method used.
 - On iOS, no-auth keys use `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`:
   they don't depend on a passcode being set, but are unusable while the
   device is locked and never migrate to another device.

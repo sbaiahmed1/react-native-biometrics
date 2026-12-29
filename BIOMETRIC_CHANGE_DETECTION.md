@@ -107,7 +107,7 @@ interface BiometricChangeEvent {
 | `HARDWARE_UNAVAILABLE` | The biometry type changed while biometrics stayed usable. | The sensor is still unavailable, and `biometryType` changed. |
 | `STATE_CHANGED` | iOS never sends this type. | The sensor is still unavailable, and the system reports a different status code. |
 
-The same user action gives a different change type on each platform. To learn whether biometrics can be used, read the fields: they can be used when `event.available && event.enrolled`.
+The same user action can give a different change type on each platform, or no event on one of them. To learn whether biometrics can be used, read the fields: they can be used when `event.available && event.enrolled`.
 
 ## Usage Example
 
@@ -138,8 +138,8 @@ const MyComponent = () => {
       timestamp: new Date(event.timestamp).toISOString(),
     });
 
-    // Read the fields before the change type. The same user action gives a
-    // different change type on iOS and on Android.
+    // Read the fields before the change type. The same user action can give
+    // a different change type on iOS and on Android.
     if (event.enrolled === false) {
       Alert.alert('Biometrics Unavailable', 'Biometric authentication cannot be used right now');
     } else if (event.changeType === 'BIOMETRIC_ENABLED') {
