@@ -33,11 +33,15 @@ export default function ChangesScreen() {
   const [listening, setListening] = useState(false);
   const [since, setSince] = useState<Date | null>(null);
   const [events, setEvents] = useState<BiometricChangeEvent[]>([]);
+  // The changes heard since listening last started. The list above keeps
+  // the latest twenty of every start, so it can't be counted for this.
+  const [heard, setHeard] = useState(0);
   const subscription = useRef<EventSubscription | null>(null);
 
   const onChange = useCallback(
     (event: BiometricChangeEvent) => {
       setEvents((previous) => [event, ...previous].slice(0, 20));
+      setHeard((count) => count + 1);
       report({
         api: 'subscribeToBiometricChanges()',
         ok: event.available,
@@ -80,6 +84,7 @@ export default function ChangesScreen() {
           }
           setListening(true);
           setSince(new Date());
+          setHeard(0);
           return { title: 'Listening for changes' };
         }
         await stopBiometricChangeDetection();
@@ -91,9 +96,10 @@ export default function ChangesScreen() {
     );
 
   const last = events[0];
-  // The event names no biometry once nothing is enrolled.
+  // An event names a biometry only while the sensor can be used. Without
+  // one, it says the sensor is unavailable, and not why.
   const biometry = last ? BIOMETRY_NAMES[last.biometryType] : undefined;
-  const count = `${events.length} ${events.length === 1 ? 'change' : 'changes'}`;
+  const count = `${heard} ${heard === 1 ? 'change' : 'changes'}`;
 
   return (
     <Page>
@@ -142,8 +148,8 @@ export default function ChangesScreen() {
                   '.',
                 ]
               : [
-                  { fact: 'No biometrics', danger: true },
-                  ' are enrolled on this device now.',
+                  { fact: 'Biometrics are unavailable', danger: true },
+                  ' on this device now.',
                 ]
             : listening
               ? [

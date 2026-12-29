@@ -38,84 +38,146 @@ const NO_AUTH_PAYLOAD = 'payload signed without a biometric prompt';
 type KeyType = 'ec256' | 'rsa2048';
 
 /**
- * What the card shows about the key under the current alias. A key can
- * exist and no longer be usable: the system invalidates it, for example
- * when a new fingerprint is enrolled on Android.
+ * What the card shows about the key under one alias. A key can exist and
+ * no longer be usable: the system invalidates it, for example when a new
+ * fingerprint is enrolled on Android.
  */
 type CardKey = {
-  exists: boolean;
+  /** The alias this was read for. The card acts only on that alias. */
+  alias: string;
+  /** `unknown` when the key could not be read, which is not "no key". */
+  state: 'present' | 'absent' | 'unknown';
+  /** Undefined when the validity could not be read. */
   usable?: boolean;
   algorithm?: string;
   keySize?: number;
+  /** False for a key that signs without a prompt. */
+  needsAuth?: boolean;
 };
 
-const keyName = (key: CardKey, fallback: KeyType) => {
-  if (key.algorithm && key.keySize) {
-    return `${key.algorithm.toUpperCase()}${key.keySize}`;
-  }
-  return fallback.toUpperCase();
-};
+/**
+ * The name of an existing key, from what the device says about it. Android
+ * gives no size for an EC key, and the choice in Setup is for the next key,
+ * so it is never used here.
+ */
+const keyName = (key: CardKey) =>
+  key.algorithm ? `${key.algorithm.toUpperCase()}${key.keySize ?? ''}` : 'Key';
 
-export default function KeysScreen() {
+const plural = (count: number, word: string) =>
+  `${count} ${word}${count === 1 ? '' : 's'}`;
+
+export default function KeysScreen({
+  refreshed,
+}: {
+  /** Changes when something outside this section may have changed a key. */
+  refreshed: number;
+}) {
   const { run, busy } = useResults();
   const [defaultAlias, setDefaultAlias] = useState('');
   const [aliasInput, setAliasInput] = useState('');
   const [keyType, setKeyType] = useState<KeyType>('ec256');
   const [payload, setPayload] = useState('Hello, secure world!');
   const [aliases, setAliases] = useState<string[] | null>(null);
-  const [cardKey, setCardKey] = useState<CardKey>({ exists: false });
+  const [cardKey, setCardKey] = useState<CardKey>({
+    alias: '',
+    state: 'absent',
+  });
   // The latest signatures, kept in refs so a chain of steps sees them at once.
   const signature = useRef('');
   const noAuthSignature = useRef<{
     value: string;
     algorithm: SignatureAlgorithm;
   } | null>(null);
+  // Counts the reads of the card, so an answer that comes late is dropped.
+  const reads = useRef(0);
 
-  const alias = aliasInput.trim() || defaultAlias;
+  const typed = aliasInput.trim();
+  const alias = typed || defaultAlias;
 
   /**
    * Reads what the card shows about one alias. None of these calls prompts,
    * so it is safe to run while the alias is being typed.
    */
   const readCard = useCallback(async (forAlias?: string) => {
+    const read = ++reads.current;
     const fallback = await getDefaultKeyAlias();
-    setDefaultAlias(fallback);
     const current = forAlias || fallback;
-    const exists = await keyExists(current);
-    if (!exists) {
-      setCardKey({ exists: false });
-      return;
-    }
-    const { attributes } = await getKeyAttributes(current).catch(() => ({
-      attributes: undefined,
+    // keyExists() answers yes or no. getKeyAttributes() also says when the
+    // key could not be read, and that must not show as "No key": creating a
+    // key under an alias replaces the one that is there.
+    const [exists, found] = await Promise.all([
+      keyExists(current).catch(() => false),
+      getKeyAttributes(current).catch((error: unknown) => ({
+        exists: false,
+        attributes: undefined,
+        error: String(error),
+      })),
+    ]);
+    const present = exists || found.exists;
+    const usable = present
+      ? await isKeyValid(current).then(
+          (valid) => valid,
+          () => undefined
+        )
+      : undefined;
+    if (read !== reads.current) return;
+    setDefaultAlias(fallback);
+    setCardKey((previous) => ({
+      alias: current,
+      state: present ? 'present' : found.error ? 'unknown' : 'absent',
+      // A validity that can't be read keeps what was known for this alias.
+      usable:
+        usable ?? (previous.alias === current ? previous.usable : undefined),
+      algorithm: found.attributes?.algorithm,
+      keySize: found.attributes?.keySize,
+      needsAuth: found.attributes?.userAuthenticationRequired,
     }));
-    // A state that can't be read is not an invalid key: keep it as usable.
-    const usable = await isKeyValid(current).catch(() => true);
-    setCardKey({
-      exists: true,
-      usable,
-      algorithm: attributes?.algorithm,
-      keySize: attributes?.keySize,
-    });
   }, []);
 
-  /** Reads the card and the list of keys, after a call that changed a key. */
+  /**
+   * Finds which of this example's keys exist. getAllKeys() lists the keys
+   * under one alias only, so the aliases the example uses are asked one by
+   * one: the default alias, the one typed in Setup, and the two of the last
+   * group.
+   */
+  const readKeys = useCallback(async (extra?: string) => {
+    const fallback = await getDefaultKeyAlias();
+    const candidates = [
+      ...new Set([fallback, extra, NO_AUTH_KEY, BIOMETRIC_KEY]),
+    ].filter((item): item is string => Boolean(item));
+    const found = await Promise.all(
+      candidates.map((item) => keyExists(item).catch(() => false))
+    );
+    setAliases(candidates.filter((_, index) => found[index]));
+  }, []);
+
+  /**
+   * Reads the card and the keys again, after a call that changed a key. A
+   * read that fails here must not turn the result of that call into a
+   * failure, so each one keeps its own error.
+   */
   const refresh = useCallback(
     async (forAlias?: string) => {
-      const { keys } = await getAllKeys();
-      setAliases(keys.map((key) => key.alias));
-      await readCard(forAlias);
+      await Promise.all([
+        readKeys(forAlias).catch(() => undefined),
+        readCard(forAlias).catch(() => undefined),
+      ]);
     },
-    [readCard]
+    [readCard, readKeys]
   );
 
+  // The alias as it is now, for the effect that does not follow the typing.
+  const typedNow = useRef(typed);
+  typedNow.current = typed;
+
+  // On opening, and again after the showreel, which makes a key of its own.
   useEffect(() => {
-    refresh().catch(() => undefined);
-  }, [refresh]);
+    refresh(typedNow.current);
+  }, [refresh, refreshed]);
 
   useEffect(() => {
-    readCard(aliasInput.trim()).catch(() => undefined);
-  }, [readCard, aliasInput]);
+    readCard(typed).catch(() => undefined);
+  }, [readCard, typed]);
 
   const create = () =>
     run('createKeys()', async () => {
@@ -140,34 +202,74 @@ export default function KeysScreen() {
     });
 
   const working = busy === 'createKeys()' || busy === 'verifyKeySignature()';
-  const usable = cardKey.exists && cardKey.usable !== false;
+  // The card speaks for the selected alias only once it was read for it.
+  const read = cardKey.alias === alias;
+  const present = read && cardKey.state === 'present';
+  const invalidated = present && cardKey.usable === false;
+
+  const card = !read
+    ? {
+        word: 'Reading',
+        caption: 'Reading the key under this alias.',
+        action: 'Reading the key',
+        onPress: undefined,
+      }
+    : cardKey.state === 'unknown'
+      ? {
+          word: 'Unknown',
+          caption:
+            'The key under this alias could not be read. Read it again before you create one: creating a key replaces the one that is there.',
+          action: 'Read the key again',
+          onPress: () => {
+            readCard(typed).catch(() => undefined);
+          },
+        }
+      : invalidated
+        ? {
+            word: keyName(cardKey),
+            caption:
+              'The system invalidated this key, so it can no longer sign. Create it again.',
+            action: 'Replace the key pair',
+            onPress: create,
+          }
+        : present
+          ? {
+              word: keyName(cardKey),
+              caption:
+                cardKey.needsAuth === false
+                  ? 'This key signs without a prompt. The library never hands out the private key.'
+                  : 'The library never hands out the private key. It signs after a biometric check.',
+              action: 'Sign the payload',
+              onPress: signPayload,
+            }
+          : {
+              word: 'No key',
+              caption:
+                'Create a key pair. The private key never leaves the device.',
+              action: 'Create a key pair',
+              onPress: create,
+            };
 
   return (
     <Page>
       <Card
         label={alias || 'default alias'}
-        chip={cardKey.exists ? (usable ? 'ready' : 'invalidated') : undefined}
-        word={cardKey.exists ? keyName(cardKey, keyType) : 'No key'}
-        caption={
-          usable
-            ? 'The library never hands out the private key. It signs after a biometric check.'
-            : cardKey.exists
-              ? 'The system invalidated this key, so it can no longer sign. Create it again.'
-              : 'Create a key pair. The private key never leaves the device.'
+        chip={
+          invalidated
+            ? 'invalidated'
+            : present && cardKey.usable === true
+              ? 'ready'
+              : undefined
         }
+        word={card.word}
+        caption={card.caption}
       >
         <Pill
           on="accent"
-          title={
-            usable
-              ? 'Sign the payload'
-              : cardKey.exists
-                ? 'Replace the key pair'
-                : 'Create a key pair'
-          }
-          onPress={usable ? signPayload : create}
+          title={card.action}
+          onPress={card.onPress ?? (() => undefined)}
           running={working}
-          disabled={busy !== null}
+          disabled={busy !== null || !card.onPress}
         />
       </Card>
 
@@ -241,7 +343,7 @@ export default function KeysScreen() {
           }
         />
         <Row
-          title={cardKey.exists ? 'Replace the key pair' : 'Create a key pair'}
+          title={present ? 'Replace the key pair' : 'Create a key pair'}
           api="createKeys()"
           onPress={create}
         />
@@ -307,10 +409,8 @@ export default function KeysScreen() {
           aliases === null
             ? ['Reading the keys.']
             : [
-                {
-                  fact: `${aliases.length} ${aliases.length === 1 ? 'key' : 'keys'}`,
-                },
-                ' on this device.',
+                { fact: plural(aliases.length, 'key') },
+                ' of this example on the device.',
               ]
         }
       />
@@ -322,16 +422,16 @@ export default function KeysScreen() {
         </View>
       ) : null}
       <View style={styles.list}>
-        <Group>
+        <Group note="getAllKeys() lists the keys under one alias: the one typed in Setup, or the default alias. The tags show which of this example’s aliases have a key.">
           <Row
-            title="List all keys"
+            title="List the keys under the alias"
             api="getAllKeys()"
             onPress={() =>
               run('getAllKeys()', async () => {
-                const { keys } = await getAllKeys();
-                setAliases(keys.map((key) => key.alias));
+                const { keys } = await getAllKeys(typed || undefined);
+                await readKeys(typed);
                 return {
-                  title: `${keys.length} ${keys.length === 1 ? 'key' : 'keys'}`,
+                  title: `${plural(keys.length, 'key')} under ${alias}`,
                   data: { aliases: keys },
                 };
               })

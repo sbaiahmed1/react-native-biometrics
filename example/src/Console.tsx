@@ -56,7 +56,7 @@ export function Console() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
-  const { latest, busy } = useResults();
+  const { latest, busy, setConsoleHeight } = useResults();
   const [open, setOpen] = useState(false);
   const arrive = useRef(new Animated.Value(1)).current;
 
@@ -75,13 +75,16 @@ export function Console() {
 
   if (!latest && !busy) return null;
 
-  const rows = latest ? fields(latest.data) : [];
+  // While a call runs, the fields of the result before it would be read as
+  // its own, so they stay hidden until it answers.
+  const rows = latest && !busy ? fields(latest.data) : [];
   const verdict = busy ? 'Running' : (latest?.title ?? '');
   const api = busy ?? latest?.api ?? '';
   const failed = !busy && latest ? !latest.ok : false;
 
   return (
     <Animated.View
+      onLayout={(event) => setConsoleHeight(event.nativeEvent.layout.height)}
       style={[
         styles.console,
         {
@@ -114,7 +117,11 @@ export function Console() {
               : 'Shows the fields that came back'
             : undefined
         }
-        accessibilityState={{ expanded: open }}
+        accessibilityState={{
+          expanded: open,
+          busy: busy !== null,
+          disabled: rows.length === 0 || busy !== null,
+        }}
         style={styles.head}
       >
         <View style={styles.headText}>
@@ -147,11 +154,7 @@ export function Console() {
           {rows.map(([key, value]) => (
             <View key={key} style={styles.field}>
               <Text style={[styles.key, { color: theme.onInk2 }]}>{key}</Text>
-              <Text
-                style={[styles.value, { color: theme.onInk }]}
-                numberOfLines={4}
-                selectable
-              >
+              <Text style={[styles.value, { color: theme.onInk }]} selectable>
                 {show(value)}
               </Text>
             </View>

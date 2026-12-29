@@ -3,8 +3,9 @@ import { AccessibilityInfo, Platform, useColorScheme } from 'react-native';
 import { theme as sheet } from './tokens';
 
 /**
- * The look of the example. Every value comes from the token sheet
- * (`design.resolver.json`, exported to `tokens.ts`): change it there.
+ * The look of the example. The colours and the scales for type, spacing
+ * and radius come from the token sheet (`design.resolver.json`, exported
+ * to `tokens.ts`): change them there.
  * `DESIGN.md` says what each colour is for.
  */
 type Light = (typeof sheet)['light'];
@@ -87,20 +88,33 @@ export const motion = {
   move: tokens['motion.duration.move'],
 };
 
+/**
+ * A face of the sheet, as React Native names it. `system-ui` is the
+ * platform's own face, which a Text uses when no family is set.
+ */
+const family = (face: string) =>
+  face === 'ui-monospace'
+    ? Platform.select({ ios: 'Menlo', default: 'monospace' })
+    : undefined;
+
 /** The system monospace face, for every call name and every value. */
-export const mono = Platform.select({ ios: 'Menlo', default: 'monospace' });
+export const mono = family(tokens['font.mono']);
 
 /** Heavy system type with tight tracking, for titles and counts. */
 export const display = (size: number) => ({
+  fontFamily: family(tokens['font.display']),
   fontSize: size,
   lineHeight: Math.round(size * 1.04),
   fontWeight: '800' as const,
   letterSpacing: size >= 40 ? -size * 0.045 : -size * 0.02,
 });
 
-/** True when the system asks for less motion. */
+/**
+ * True when the system asks for less motion. It is also true until the
+ * system has answered, so nothing moves before the answer is known.
+ */
 export function useReducedMotion() {
-  const [reduced, setReduced] = useState(false);
+  const [reduced, setReduced] = useState(true);
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setReduced);
     const subscription = AccessibilityInfo.addEventListener(

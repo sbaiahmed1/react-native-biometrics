@@ -1,4 +1,10 @@
-import { useCallback, useRef, useState, type ComponentRef } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+} from 'react';
 import {
   Animated,
   LogBox,
@@ -55,20 +61,37 @@ export default function App() {
 function Main() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const [section, setSection] = useState(0);
   const [showreel, setShowreel] = useState(false);
+  // Counts the showreels that ended, so a section can read its state again.
+  const [showreels, setShowreels] = useState(0);
   const [starts, setStarts] = useState<number[]>([]);
   const widths = useRef<number[]>([]);
   const pager = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
   const scroll = useRef(new Animated.Value(0)).current;
 
-  const stopShowreel = useCallback(() => setShowreel(false), []);
+  const stopShowreel = useCallback(() => {
+    setShowreel(false);
+    setShowreels((count) => count + 1);
+  }, []);
 
-  // "Authenticate" has to fit a narrow phone on one line.
-  const titleSize = Math.min(type.display1, (width - EDGE * 2) / 6.5);
+  // "Authenticate" has to fit a narrow phone on one line, also when the
+  // system text size is larger than the default.
+  const titleSize = Math.min(
+    type.display1,
+    (width - EDGE * 2) / 6.5 / fontScale
+  );
   // How much of the row stays in view before the current title.
-  const lead = Math.round(titleSize * 1.25);
+  const lead = Math.round(titleSize * fontScale * 1.25);
+
+  // A page is as wide as the window. When the window changes its width,
+  // the pager goes back to the page of the current section.
+  const current = useRef(section);
+  current.current = section;
+  useEffect(() => {
+    pager.current?.scrollTo({ x: current.current * width, animated: false });
+  }, [width]);
 
   const measure = (index: number) => (event: LayoutChangeEvent) => {
     widths.current[index] = event.nativeEvent.layout.width;
@@ -98,7 +121,7 @@ function Main() {
   // and under the showreel.
   const screens = [
     <AuthScreen key="auth" />,
-    <KeysScreen key="keys" />,
+    <KeysScreen key="keys" refreshed={showreels} />,
     <ChangesScreen key="changes" />,
     <DebugScreen key="debug" onPlayShowreel={() => setShowreel(true)} />,
   ];

@@ -1,4 +1,10 @@
-import { Children, Fragment, useRef, type ReactNode } from 'react';
+import {
+  Children,
+  Fragment,
+  isValidElement,
+  useRef,
+  type ReactNode,
+} from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -15,17 +21,21 @@ import Svg, { Path } from 'react-native-svg';
 import { useResults } from './results';
 import { display, mono, motion, radius, space, type, useTheme } from './theme';
 
-/** The room the result console takes at the bottom of every section. */
+/** The room the closed result console takes at the bottom of a section. */
 const CONSOLE_ROOM = 132;
 
 /** One section of the app: it scrolls under the titles. */
 export function Page({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
+  const { consoleHeight } = useResults();
+  // The console grows when its fields are open. The section keeps enough
+  // room under its last row to scroll clear of it.
+  const room = Math.max(CONSOLE_ROOM, consoleHeight + space.xxl);
   return (
     <ScrollView
       contentContainerStyle={[
         styles.page,
-        { paddingBottom: insets.bottom + CONSOLE_ROOM },
+        { paddingBottom: insets.bottom + room },
       ]}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
@@ -69,6 +79,14 @@ export function Sentence({
   );
 }
 
+/** The rows of a group, with the rows inside a fragment counted one by one. */
+const flatten = (children: ReactNode): ReactNode[] =>
+  Children.toArray(children).flatMap((child) =>
+    isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment
+      ? flatten(child.props.children)
+      : [child]
+  );
+
 /** A heading, a block of rows on one surface, and a note under it. */
 export function Group({
   title,
@@ -80,7 +98,7 @@ export function Group({
   children: ReactNode;
 }) {
   const theme = useTheme();
-  const rows = Children.toArray(children);
+  const rows = flatten(children);
   return (
     <View style={styles.group}>
       {title ? (
@@ -239,6 +257,8 @@ export function Choice<T extends string>({
   onChange: (value: T) => void;
 }) {
   const theme = useTheme();
+  // A call that is running keeps the choice it started with.
+  const { busy } = useResults();
   return (
     <View
       style={[styles.choices, { backgroundColor: theme.surface1 }]}
@@ -251,9 +271,10 @@ export function Choice<T extends string>({
           <Pressable
             key={option.value}
             onPress={() => onChange(option.value)}
+            disabled={busy !== null}
             accessibilityRole="radio"
             accessibilityLabel={option.label}
-            accessibilityState={{ selected }}
+            accessibilityState={{ selected, disabled: busy !== null }}
             style={[styles.choice, selected && { backgroundColor: theme.ink }]}
           >
             <Text
@@ -284,12 +305,15 @@ export function Field({
   placeholder?: string;
 }) {
   const theme = useTheme();
+  // A call that is running keeps the text it started with.
+  const { busy } = useResults();
   return (
     <View style={styles.field}>
       <Text style={[styles.fieldLabel, { color: theme.ink2 }]}>{label}</Text>
       <TextInput
         value={value}
         onChangeText={onChangeText}
+        editable={busy === null}
         placeholder={placeholder}
         placeholderTextColor={theme.ink2}
         accessibilityLabel={label}

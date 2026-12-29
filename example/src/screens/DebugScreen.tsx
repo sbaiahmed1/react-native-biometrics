@@ -5,7 +5,6 @@ import {
   getDeviceIntegrityStatus,
   getDiagnosticInfo,
   logger,
-  LogLevel,
   runBiometricTest,
   setDebugMode,
   type BiometricTestResult,
@@ -17,6 +16,9 @@ import { space } from '../theme';
 import { Card, Fact, Group, Page, Pill, Row, Sentence, SwitchRow } from '../ui';
 
 const list = (items: string[]) => items.join(', ') || 'None';
+
+const plural = (count: number, word: string) =>
+  `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** The five checks of the self-test, in the words of the result. */
 const CHECKS: [keyof BiometricTestResult['results'], string][] = [
@@ -41,10 +43,10 @@ export default function DebugScreen({
   const [debugMode, setDebugModeOn] = useState(false);
   const [colors, setColors] = useState(true);
 
+  // Sets how a log line looks. Whether the library logs at all is left to
+  // setDebugMode(), so the logs are off until the switch below is on.
   useEffect(() => {
     configureLogger({
-      enabled: true,
-      level: LogLevel.DEBUG,
       useColors: colors,
       prefix: '[RNBiometrics]',
       includeTimestamp: true,
@@ -60,20 +62,30 @@ export default function DebugScreen({
   }, []);
 
   const passed = test ? CHECKS.filter(([key]) => test.results[key]).length : 0;
+  // A check can say no without being an error, so the count decides.
+  const allPassed = passed === CHECKS.length;
 
   return (
     <Page>
       <Card
         label="runBiometricTest()"
-        chip={test ? (test.success ? 'passed' : 'failed') : undefined}
+        chip={
+          test
+            ? test.success
+              ? allPassed
+                ? 'passed'
+                : undefined
+              : 'failed'
+            : undefined
+        }
         word={
           test ? `${passed} of ${CHECKS.length}` : `${CHECKS.length} checks`
         }
         caption={
           test
-            ? test.success
+            ? allPassed && test.success
               ? 'Every check passed on this device.'
-              : `${test.errors.length} errors and ${test.warnings.length} warnings. The console lists them.`
+              : `${plural(CHECKS.length - passed, 'check')} did not pass, with ${plural(test.errors.length, 'error')} and ${plural(test.warnings.length, 'warning')}. The console lists them.`
             : 'The self-test reads the sensor, the hardware, the enrollment and the secure storage. It shows no prompt.'
         }
       >
@@ -86,11 +98,13 @@ export default function DebugScreen({
             run('runBiometricTest()', async () => {
               const result = await runBiometricTest();
               setTest(result);
+              const yes = CHECKS.filter(([key]) => result.results[key]).length;
               return {
                 ok: result.success,
-                title: result.success
-                  ? 'Every check passed'
-                  : `${result.errors.length} errors, ${result.warnings.length} warnings`,
+                title:
+                  result.success && yes === CHECKS.length
+                    ? 'Every check passed'
+                    : `${yes} of ${CHECKS.length} checks passed, ${plural(result.errors.length, 'error')}, ${plural(result.warnings.length, 'warning')}`,
                 data: {
                   ...result.results,
                   errors: result.errors,
@@ -234,6 +248,15 @@ export default function DebugScreen({
           api="logger.debug(), info(), warn(), error()"
           onPress={() =>
             run('logger.debug(), info(), warn(), error()', async () => {
+              // setDebugMode(false) turns the logger off, and then these
+              // four calls write nothing.
+              if (!debugMode) {
+                return {
+                  ok: false,
+                  title: 'Logs are off',
+                  data: { hint: 'Turn on native debug logs first' },
+                };
+              }
               logger.debug('Debug message, in grey', 'Example');
               logger.info('Info message, in blue', 'Example');
               logger.warn('Warning message, in yellow', 'Example');
