@@ -199,6 +199,12 @@ export default function KeysScreen({
     [readCard, readKeys]
   );
 
+  // A signature belongs to the alias and the payload it was made with.
+  // When either changes, checking it would compare it with other values.
+  useEffect(() => {
+    signature.current = '';
+  }, [alias, payload]);
+
   // The alias as it is now, for the effect that does not follow the typing.
   const typedNow = useRef(typed);
   typedNow.current = typed;
@@ -355,14 +361,22 @@ export default function KeysScreen({
           onPress={() =>
             run('validateKeyIntegrity()', async () => {
               const result = await validateKeyIntegrity(alias);
+              // The result says the key does not exist also when the key
+              // could not be looked up. Only a read that works can say
+              // that there is none, and a missing key has failed no check.
+              const there =
+                result.valid || result.keyExists
+                  ? true
+                  : await scanAlias(alias);
               return {
                 ok: result.valid,
-                // A missing key has not failed a check.
                 title: result.valid
                   ? 'Key is intact'
-                  : result.keyExists
+                  : there === true
                     ? 'Key failed the check'
-                    : 'No key with this alias',
+                    : there === false
+                      ? 'No key with this alias'
+                      : 'The key could not be read',
                 data: result,
               };
             })

@@ -99,7 +99,7 @@ export default function DebugScreen({
             ? allPassed && test.success
               ? 'Every check passed on this device.'
               : `${plural(CHECKS.length - passed, 'check')} did not pass, with ${plural(test.errors.length, 'error')} and ${plural(test.warnings.length, 'warning')}. The console lists them.`
-            : 'The self-test reads the sensor, the hardware, the enrollment and the secure storage. It shows no prompt.'
+            : 'The self-test checks the sensor, the hardware, the enrollment and the secure hardware. It shows no prompt.'
         }
       >
         <Pill
