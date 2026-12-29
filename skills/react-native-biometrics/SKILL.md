@@ -180,10 +180,16 @@ export type EnrollmentStore = {
   write(enrollment: Enrollment | null): Promise<void>;
 };
 
-// One enrollment at a time. A second one would replace the key of the first,
-// and the cleanup of the first would then delete the key of the second. With
-// several aliases, keep one flag and one record for each.
-let enrolling = false;
+// One operation on the key at a time. An enrollment replaces the key, so an
+// approval that ran across one could sign with a key the server does not have,
+// and two enrollments could delete each other's key. Each call waits for the
+// one before it. With several aliases, keep one queue and one record for each.
+let last: Promise<unknown> = Promise.resolve();
+function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const run = last.then(task);
+  last = run.catch(() => undefined);
+  return run;
+}
 
 /**
  * Enrolls this device, or finishes an enrollment whose registration got no
@@ -192,16 +198,12 @@ let enrolling = false;
  * `getChallenge` asks the server for a fresh, single-use challenge. It is
  * called only when a new key is made.
  */
-export async function enrollDevice(
+export function enrollDevice(
   getChallenge: () => Promise<string>,
   register: Register,
   store: EnrollmentStore
 ): Promise<void> {
-  if (enrolling) {
-    throw new Error('An enrollment is already running');
-  }
-  enrolling = true;
-  try {
+  return oneAtATime(async () => {
     // A registration without an answer comes first. The server may hold that
     // key, so no new key replaces it before the server has answered.
     const saved = await store.read();
@@ -219,9 +221,7 @@ export async function enrollDevice(
       throw new Error('The server refused the key');
     }
     await store.write({ state: 'stored' });
-  } finally {
-    enrolling = false;
-  }
+  });
 }
 
 async function createAndSign(challenge: string, store: EnrollmentStore): Promise<Pending> {
@@ -273,51 +273,55 @@ export type Approval =
   | { status: 'failed'; reason: BiometricFailure };
 
 /** `challenge` comes from the server and is single-use. */
-export async function approve(
+export function approve(
   challenge: string,
   title: string,
   store: EnrollmentStore
 ): Promise<Approval> {
-  try {
-    // Sign only with a key the server has answered 'stored' for.
-    const enrollment = await store.read();
-    if (enrollment?.state === 'pending') {
-      return { status: 'finish-enrollment' };
+  return oneAtATime(async () => {
+    try {
+      // Sign only with a key the server has answered 'stored' for.
+      const enrollment = await store.read();
+      if (enrollment?.state === 'pending') {
+        return { status: 'finish-enrollment' };
+      }
+      if (!enrollment) {
+        return { status: 'enroll-again' };
+      }
+      // Resolves with success:false on failure, including a cancelled prompt.
+      const result = await signWithOptions({
+        keyAlias: KEY_ALIAS,
+        data: challenge, // signed as UTF-8; the server verifies these exact bytes
+        promptTitle: title, // never an empty string
+      });
+      if (result.success && result.signature) {
+        return { status: 'signed', signature: result.signature };
+      }
+      const reason = biometricFailure(result.errorCode);
+      if (reason === 'cancelled') {
+        return { status: 'cancelled' };
+      }
+      if (
+        result.errorCode === 'KEY_NOT_FOUND' ||
+        result.errorCode === 'BIOMETRY_CURRENT_SET_CHANGED' // iOS: enrollment changed
+      ) {
+        return { status: 'enroll-again' };
+      }
+      // An invalidated key can also arrive here. Android reports it as
+      // SIGNATURE_CREATION_FAILED, the code it uses for other signing failures
+      // too. iOS sends BIOMETRY_CURRENT_SET_CHANGED only when the library has an
+      // enrollment record for the key. See "When a key stops working".
+      return { status: 'failed', reason };
+    } catch (error) {
+      return { status: 'failed', reason: biometricFailure(error) };
     }
-    if (!enrollment) {
-      return { status: 'enroll-again' };
-    }
-    // Resolves with success:false on failure, including a cancelled prompt.
-    const result = await signWithOptions({
-      keyAlias: KEY_ALIAS,
-      data: challenge, // signed as UTF-8; the server verifies these exact bytes
-      promptTitle: title, // never an empty string
-    });
-    if (result.success && result.signature) {
-      return { status: 'signed', signature: result.signature };
-    }
-    const reason = biometricFailure(result.errorCode);
-    if (reason === 'cancelled') {
-      return { status: 'cancelled' };
-    }
-    if (
-      result.errorCode === 'KEY_NOT_FOUND' ||
-      result.errorCode === 'BIOMETRY_CURRENT_SET_CHANGED' // iOS: enrollment changed
-    ) {
-      return { status: 'enroll-again' };
-    }
-    // An invalidated key can also arrive here. Android reports it as
-    // SIGNATURE_CREATION_FAILED, the code it uses for other signing failures
-    // too. iOS sends BIOMETRY_CURRENT_SET_CHANGED only when the library has an
-    // enrollment record for the key. See "When a key stops working".
-    return { status: 'failed', reason };
-  } catch (error) {
-    return { status: 'failed', reason: biometricFailure(error) };
-  }
+  });
 }
 ```
 
 On `enroll-again`, make the user sign in with their primary credential before a new key is registered. Otherwise whoever just added a fingerprint gets the approval right back. On `finish-enrollment`, call `enrollDevice`: it sends the saved pair again and makes no new key.
+
+Enrollments and approvals run one after another: each call waits for the one before it, so an approval never signs while the key is being replaced.
 
 The sample keeps one record about the key in the app's own storage. Before the request it saves the public key and the signature as `pending`, and when the server answers `stored` it saves that. `approve` signs only while the record says `stored`: with a `pending` record it returns `finish-enrollment`, and with no record `enroll-again`. So a key that the server refused, or that a failed cleanup left behind, is never used.
 
