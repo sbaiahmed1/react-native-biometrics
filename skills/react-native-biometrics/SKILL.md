@@ -166,13 +166,18 @@ const KEY_ALIAS = 'com.acme.wallet.approvals';
  */
 type Register = (spkiBase64: string, signature: string) => Promise<'stored' | 'refused'>;
 
-/** A registration the server has not answered yet. It holds no secret. */
-type Pending = { publicKey: string; signature: string };
+/**
+ * What the app remembers about its key, in its own storage such as
+ * AsyncStorage. It holds no secret, and it survives a restart.
+ */
+export type Enrollment =
+  | { state: 'pending'; publicKey: string; signature: string } // sent, no answer yet
+  | { state: 'stored' }; // the server has the key
+type Pending = Extract<Enrollment, { state: 'pending' }>;
 
-/** One record that survives a restart, kept in the app's own storage such as AsyncStorage. */
-export type PendingStore = {
-  read(): Promise<Pending | null>;
-  write(pending: Pending | null): Promise<void>;
+export type EnrollmentStore = {
+  read(): Promise<Enrollment | null>;
+  write(enrollment: Enrollment | null): Promise<void>;
 };
 
 // One enrollment at a time. A second one would replace the key of the first,
@@ -183,14 +188,14 @@ let enrolling = false;
 /**
  * Enrolls this device, or finishes an enrollment whose registration got no
  * answer. Call it at first setup, after 'enroll-again' and 'finish-enrollment',
- * and at launch while the store holds a record.
+ * and at launch while the record is 'pending'.
  * `getChallenge` asks the server for a fresh, single-use challenge. It is
  * called only when a new key is made.
  */
 export async function enrollDevice(
   getChallenge: () => Promise<string>,
   register: Register,
-  store: PendingStore
+  store: EnrollmentStore
 ): Promise<void> {
   if (enrolling) {
     throw new Error('An enrollment is already running');
@@ -199,23 +204,27 @@ export async function enrollDevice(
   try {
     // A registration without an answer comes first. The server may hold that
     // key, so no new key replaces it before the server has answered.
-    const pending = (await store.read()) ?? (await createAndSign(await getChallenge(), store));
+    const saved = await store.read();
+    const pending =
+      saved?.state === 'pending' ? saved : await createAndSign(await getChallenge(), store);
     // The server verifies the signature with this key before it stores the key.
     // When this rejects, no answer arrived: the record and the key stay, and
     // the next call sends the same pair again.
     const answer = await register(pending.publicKey, pending.signature);
     if (answer === 'refused') {
-      await deleteKeys(KEY_ALIAS).catch(() => undefined);
+      // A deletion that fails rejects here. The record then stays 'pending',
+      // so the next call asks the server again and deletes again.
+      await deleteKeys(KEY_ALIAS);
       await store.write(null);
       throw new Error('The server refused the key');
     }
-    await store.write(null);
+    await store.write({ state: 'stored' });
   } finally {
     enrolling = false;
   }
 }
 
-async function createAndSign(challenge: string, store: PendingStore): Promise<Pending> {
+async function createAndSign(challenge: string, store: EnrollmentStore): Promise<Pending> {
   const sensor = await isSensorAvailable();
   // Android answers available:true for weak (Class 2) biometrics too, and
   // those cannot unlock a key. iOS leaves biometricStrength undefined.
@@ -223,8 +232,10 @@ async function createAndSign(challenge: string, store: PendingStore): Promise<Pe
     throw new Error('Strong biometrics are not set up on this device');
   }
 
-  // Replaces any key already under the alias. No prompt is shown.
-  // Keep the public key: reading it back later can fail on iOS.
+  // The key under the alias is about to be replaced, so the record of the old
+  // one goes first. approve() signs only while the record says 'stored'.
+  await store.write(null);
+  // No prompt is shown. Keep the public key: reading it back later can fail on iOS.
   const { publicKey } = await createKeysWithOptions({
     keyAlias: KEY_ALIAS,
     keyType: 'ec256', // the default differs per platform, so name it
@@ -242,12 +253,13 @@ async function createAndSign(challenge: string, store: PendingStore): Promise<Pe
     if (!proof.success || !proof.signature) {
       throw Object.assign(new Error('The new key was not confirmed'), { code: proof.errorCode });
     }
-    const pending = { publicKey, signature: proof.signature };
+    const pending: Pending = { state: 'pending', publicKey, signature: proof.signature };
     // Saved before the request, so that a restart can send the same pair again.
     await store.write(pending);
     return pending;
   } catch (error) {
-    // Nothing was sent, so the server does not know this key.
+    // Nothing was sent, so the server does not know this key. If the deletion
+    // fails as well, the key stays without a record, and approve() leaves it alone.
     await deleteKeys(KEY_ALIAS).catch(() => undefined);
     throw error;
   }
@@ -256,7 +268,7 @@ async function createAndSign(challenge: string, store: PendingStore): Promise<Pe
 export type Approval =
   | { status: 'signed'; signature: string }
   | { status: 'cancelled' }
-  | { status: 'enroll-again' } // key missing or invalidated
+  | { status: 'enroll-again' } // no key the server stored, or the key is invalidated
   | { status: 'finish-enrollment' } // a registration has no answer yet
   | { status: 'failed'; reason: BiometricFailure };
 
@@ -264,12 +276,16 @@ export type Approval =
 export async function approve(
   challenge: string,
   title: string,
-  store: PendingStore
+  store: EnrollmentStore
 ): Promise<Approval> {
   try {
-    // The server may not know the key yet. enrollDevice settles that first.
-    if (await store.read()) {
+    // Sign only with a key the server has answered 'stored' for.
+    const enrollment = await store.read();
+    if (enrollment?.state === 'pending') {
       return { status: 'finish-enrollment' };
+    }
+    if (!enrollment) {
+      return { status: 'enroll-again' };
     }
     // Resolves with success:false on failure, including a cancelled prompt.
     const result = await signWithOptions({
@@ -303,7 +319,9 @@ export async function approve(
 
 On `enroll-again`, make the user sign in with their primary credential before a new key is registered. Otherwise whoever just added a fingerprint gets the approval right back. On `finish-enrollment`, call `enrollDevice`: it sends the saved pair again and makes no new key.
 
-When `register` rejects, the server's answer did not arrive, and the server may have stored the key. The sample saved the public key and the signature before the request, so it keeps the key and leaves that record in the store. The next call of `enrollDevice`, in this run or after a restart, sends the same pair again and makes no new key until the server has answered. `approve` returns `finish-enrollment` while the record is there. For that to work the registration has to be idempotent on the server: a pair it has already stored answers `stored`, and does not fail because the challenge was used. A pair that arrives after its challenge expired answers `refused`. The sample then deletes the key, and setup can start again.
+The sample keeps one record about the key in the app's own storage. Before the request it saves the public key and the signature as `pending`, and when the server answers `stored` it saves that. `approve` signs only while the record says `stored`: with a `pending` record it returns `finish-enrollment`, and with no record `enroll-again`. So a key that the server refused, or that a failed cleanup left behind, is never used.
+
+When `register` rejects, the server's answer did not arrive, and the server may have stored the key. The key and the `pending` record stay. The next call of `enrollDevice`, in this run or after a restart, sends the same pair again and makes no new key until the server has answered. For that to work the registration has to be idempotent on the server: a pair it has already stored answers `stored`, and does not fail because the challenge was used. A pair that arrives after its challenge expired answers `refused`. The sample then deletes the key and the record, and setup can start again.
 
 The signed challenge at enrollment proves that the app holds the private key it registers. It does not show where the key is kept or what unlocks it, because the library has no key attestation. Accept a key only in a session that the primary credential opened.
 
