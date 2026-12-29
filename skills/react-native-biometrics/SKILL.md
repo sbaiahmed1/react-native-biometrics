@@ -169,7 +169,8 @@ export async function enrollDevice(
     throw new Error('Strong biometrics are not set up on this device');
   }
 
-  // Replaces any key already under the alias. No prompt is shown.
+  // Replaces any key already under the alias, so enroll only when there is no
+  // working key: at first setup, or after 'enroll-again'. No prompt is shown.
   const { publicKey } = await createKeysWithOptions({
     keyAlias: KEY_ALIAS,
     keyType: 'ec256', // the default differs per platform, so name it
@@ -224,6 +225,8 @@ export async function approve(challenge: string, title: string): Promise<Approva
 ```
 
 On `enroll-again`, make the user sign in with their primary credential before a new key is registered. Otherwise whoever just added a fingerprint gets the approval right back.
+
+The server cannot see where a public key came from, because the library has no key attestation. Accept a key only in a session that the primary credential opened. To prove that the device holds the key, have it sign a server challenge at enrollment, and verify that signature before you store the key.
 
 When several accounts can sign in on one device, put the account in the alias. With one shared alias, the second account's setup replaces the first account's key.
 

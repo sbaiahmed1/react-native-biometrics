@@ -14,7 +14,7 @@
 Two steps are needed, in this order: subscribe, then start. Subscribing alone never delivers an event, on either platform.
 
 ```ts
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   type BiometricChangeEvent,
   startBiometricChangeDetection,
@@ -26,19 +26,22 @@ import {
 export function useBiometricChanges(
   onChange: (event: BiometricChangeEvent) => void
 ): void {
+  // The latest callback lives in a ref, so a new callback does not restart
+  // detection. A restart takes a new baseline and can miss a change.
+  const latest = useRef(onChange);
+  latest.current = onChange;
+
   useEffect(() => {
-    const subscription = subscribeToBiometricChanges(onChange);
-    // Subscribing alone delivers nothing; detection has to be started.
+    const subscription = subscribeToBiometricChanges((event) => latest.current(event));
+    // Subscribing alone delivers nothing. Detection has to be started.
     startBiometricChangeDetection().catch(() => subscription.remove());
     return () => {
       subscription.remove();
       stopBiometricChangeDetection().catch(() => undefined);
     };
-  }, [onChange]);
+  }, []);
 }
 ```
-
-Pass a stable callback (`useCallback`), or the effect restarts detection on every render.
 
 How it works, which decides what it can see:
 
@@ -118,7 +121,7 @@ These are heuristics that run inside the app: file paths, system properties, loa
 ## Logging
 
 - The library's logger is off by default. `enableLogging(true)`, `configureLogger({ enabled: true, level: LogLevel.DEBUG })` or `setDebugMode(true)` turns it on. `getLogs()` returns the last 100 entries.
-- In a development build with logging on, each call that completes logs its full result. That includes signatures and public keys. Arguments are logged at the `DEBUG` level when a call starts, and again with the error when a call rejects. `enableLogging(true)` keeps the level at `INFO`, so set `LogLevel.DEBUG` with `setLogLevel` or `configureLogger`, or call `setDebugMode(true)`, to see the arguments of every call. `authenticateWithOptions` logs no arguments. The signing calls log the alias and the length of the payload, not the payload or the prompt text.
+- In a development build with logging on, each call that completes logs its full result. That includes signatures and public keys. Arguments are logged at the `DEBUG` level when a call starts, and again with the error when a call rejects. `enableLogging(true)` does not change the level, which is `INFO` unless you set it. Set `LogLevel.DEBUG` with `setLogLevel` or `configureLogger`, or call `setDebugMode(true)`, to see the arguments of every call. `authenticateWithOptions` logs no arguments. The signing calls log the alias and the length of the payload, not the payload or the prompt text.
 - In a release build the library's own call logging is skipped, whatever the settings say.
 - **`setDebugMode(true)` is different: it also turns on native logging, and that flag is saved on the device.** It survives restarts and app updates and works in release builds, and the native lines include prompt text and key aliases. Only `setDebugMode(false)` or clearing the app's data turns it off. An `if (__DEV__)` around `setDebugMode(true)` never clears a flag that an earlier build saved. Pass `__DEV__` as the value:
 

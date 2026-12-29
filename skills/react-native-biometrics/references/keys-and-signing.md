@@ -50,7 +50,7 @@ const { publicKey } = await createKeysWithOptions({
 
 Facts to design around:
 
-- **Creation replaces, and replacing destroys.** Without `failIfExists`, the old key under the alias is deleted before the new one is generated. If generation then fails, the app has no key at all. Create a key only after the steps that fail for ordinary reasons have passed, the password check above all. For "create once" flows, check `keyExists()` or pass `failIfExists: true`.
+- **Creation replaces, and replacing destroys.** Without `failIfExists`, the old key under the alias is deleted before the new one is generated. If generation then fails, the app has no key at all. Create a key only after the steps that fail for ordinary reasons have passed, the password check above all. For "create once" flows, check `keyExists()` or pass `failIfExists: true`. Both rest on a lookup: when the lookup itself fails, creation goes ahead and replaces the key.
 - **Creation is silent.** No prompt appears. Authentication is required when the key is used.
 - **The settings are fixed at creation.** To change the key type, the strength or the fallback, delete and recreate the key, and register the new public key.
 - **`publicKey` is base64 X.509 SubjectPublicKeyInfo DER** on both platforms and for both key types. Send it to the server as it is.
@@ -205,7 +205,7 @@ if (!usable) {
 
 On 1.0.0 there is no silent check. Offer setup again when a signature fails repeatedly: with `SIGNATURE_CREATION_FAILED` on Android, and on iOS with any code that is not a cancel. Keep this rule where `isKeyValid` exists too: on iOS `true` from it does not prove that the key still signs.
 
-Recovery: `deleteKeys(alias)`, have the user sign in again with their primary credential, create a new key, register the new public key. Don't re-register silently: the person who just added a fingerprint would get access straight back.
+Recovery: have the user sign in again with their primary credential first. Then create a new key, which replaces the old one, and register the new public key. Don't re-register silently: the person who just added a fingerprint would get access straight back.
 
 Because iOS keys can outlive an uninstall, don't treat "the app has no saved flag" as "there is no key". Ask `keyExists()`, and replace the key when the server no longer knows it.
 
