@@ -34,7 +34,7 @@ The library is a TurboModule, so the app runs React Native's new architecture on
 | --- | --- | --- | --- |
 | ![The Authenticate section](./screenshots/authenticate.jpg) | ![The Keys section](./screenshots/keys.jpg) | ![The Changes section](./screenshots/changes.jpg) | ![The Debug section](./screenshots/debug.jpg) |
 
-The app follows the system's light or dark appearance and has four sections. Swipe sideways, or tap a title, to move between them. Every action shows its result on the bar at the bottom of the screen: press the bar to read the fields that came back.
+The app follows the system's light or dark appearance and has four sections. Swipe sideways, or tap a title, to move between them. Every call to the library shows its result on the bar at the bottom of the screen: press the bar to read the fields that came back.
 
 - **Authenticate** (`src/screens/AuthScreen.tsx`): sensor availability, the simple prompt, the prompt with a passcode fallback, strong and weak biometrics
 - **Keys** (`src/screens/KeysScreen.tsx`): key aliases, EC256 and RSA2048 key pairs, biometric signing, integrity and validity checks, and signing without a prompt
@@ -43,7 +43,7 @@ The app follows the system's light or dark appearance and has four sections. Swi
 
 ## Design
 
-[`DESIGN.md`](./DESIGN.md) describes the look of the app and what it never does. Every color and size comes from [`design.resolver.json`](./design.resolver.json), and `src/tokens.ts` holds the same values for the app. Change a value in the sheet, then export the sheet again. Don't edit `src/tokens.ts` by hand.
+[`DESIGN.md`](./DESIGN.md) describes the look of the app and what it never does. The colors and the scales for type, spacing and corner radius come from [`design.resolver.json`](./design.resolver.json), and `src/tokens.ts` holds the same values for the app. Change a value in the sheet, then export the sheet again. A few layout sizes are set in the components that use them. Don't edit `src/tokens.ts` by hand.
 
 ## Testing biometrics
 
