@@ -19,8 +19,9 @@ type Options = {
   /**
    * The iOS `NSFaceIDUsageDescription` message shown when the app first uses
    * Face ID. Pass `false` to leave `Info.plist` untouched. When the option is
-   * omitted, the plugin keeps a value that is already there (e.g. from
-   * `ios.infoPlist`) and adds a generic message only when there is none.
+   * omitted or is an empty string, the plugin keeps a value that is already
+   * there (e.g. from `ios.infoPlist`) and adds a generic message only when
+   * there is none.
    */
   faceIDPermission?: string | false;
 };
