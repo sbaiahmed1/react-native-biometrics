@@ -2,12 +2,14 @@ import AVFoundation
 import ImageIO
 import UniformTypeIdentifiers
 // frames <in.mp4> <outdir> <fps> <width> <start> <end>
-let a = CommandLine.arguments
-let fps = Double(a[3])!, width = Int(a[4])!, start = Double(a[5])!, end = Double(a[6])!
 func fail(_ message: String) -> Never {
   FileHandle.standardError.write(Data("frames: \(message)\n".utf8))
   exit(1)
 }
+let a = CommandLine.arguments
+guard a.count == 7, let fps = Double(a[3]), let width = Int(a[4]), let start = Double(a[5]), let end = Double(a[6]),
+  fps > 0, width > 0, start >= 0, end > start
+else { fail("usage: frames <in.mp4> <outdir> <fps> <width> <start> <end>") }
 let gen = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: a[1])))
 gen.appliesPreferredTrackTransform = true
 gen.requestedTimeToleranceBefore = .zero
@@ -21,12 +23,16 @@ for i in 0..<count {
     fail("no frame \(i) at \(t.seconds) s: \(error.localizedDescription)")
   }
   let h = width * full.height / full.width
-  let ctx = CGContext(data: nil, width: width, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+  guard let ctx = CGContext(data: nil, width: width, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+    fail("could not draw frame \(i) at \(width)x\(h)")
+  }
   ctx.interpolationQuality = .high
   ctx.draw(full, in: CGRect(x: 0, y: 0, width: width, height: h))
   let url = URL(fileURLWithPath: "\(a[2])/\(String(format: "%04d", i)).jpg")
-  let d = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
-  CGImageDestinationAddImage(d, ctx.makeImage()!, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+  guard let image = ctx.makeImage(),
+    let d = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+  else { fail("could not create \(url.path)") }
+  CGImageDestinationAddImage(d, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
   guard CGImageDestinationFinalize(d) else { fail("could not write \(url.path)") }
 }
 print("frames", count)

@@ -1,24 +1,34 @@
 import AVFoundation
 import ImageIO
 import UniformTypeIdentifiers
+// gif <in.mp4> <out.gif> <fps> <width> <start> <end> <cropTop 0-1> <cropBottom 0-1> [shift]
 
-// Usage: gif <in.mp4> <out.gif> <fps> <width> <start> <end> <cropTop 0-1> <cropBottom 0-1>
-let a = CommandLine.arguments
-let fps = Double(a[3])!, width = Int(a[4])!
-let start = Double(a[5])!, end = Double(a[6])!
-let cropTop = Double(a[7])!, cropBottom = Double(a[8])!
+// The GIF is written to a file of its own, which a failed run removes.
+var unfinished: URL?
 func fail(_ message: String) -> Never {
+  if let unfinished { try? FileManager.default.removeItem(at: unfinished) }
   FileHandle.standardError.write(Data("gif: \(message)\n".utf8))
   exit(1)
 }
+let a = CommandLine.arguments
+guard a.count == 9 || a.count == 10, let fps = Double(a[3]), let width = Int(a[4]),
+  let start = Double(a[5]), let end = Double(a[6]), let cropTop = Double(a[7]), let cropBottom = Double(a[8]),
+  let shift = a.count == 10 ? Double(a[9]) : 0,
+  fps > 0, width > 0, start >= 0, end > start, cropTop >= 0, cropBottom >= 0, cropTop + cropBottom < 1, shift >= 0
+else { fail("usage: gif <in.mp4> <out.gif> <fps> <width> <start> <end> <cropTop 0-1> <cropBottom 0-1> [shift]") }
 let asset = AVURLAsset(url: URL(fileURLWithPath: a[1]))
 let gen = AVAssetImageGenerator(asset: asset)
 gen.appliesPreferredTrackTransform = true
 gen.requestedTimeToleranceBefore = .zero
 gen.requestedTimeToleranceAfter = .zero
 let count = Int((end - start) * fps)
-guard let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: a[2]) as CFURL, UTType.gif.identifier as CFString, count, nil) else {
-  fail("could not create \(a[2])")
+guard count > 0 else { fail("no frame between \(start) s and \(end) s at \(fps) frames a second") }
+let out = URL(fileURLWithPath: a[2])
+let part = out.deletingPathExtension().appendingPathExtension("part.gif")
+try? FileManager.default.removeItem(at: part)
+unfinished = part
+guard let dest = CGImageDestinationCreateWithURL(part as CFURL, UTType.gif.identifier as CFString, count, nil) else {
+  fail("could not create \(part.path)")
 }
 CGImageDestinationSetProperties(dest, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
 // A GIF stores each delay in hundredths of a second, and 1/12 of a second is
@@ -28,9 +38,7 @@ CGImageDestinationSetProperties(dest, [kCGImagePropertyGIFDictionary: [kCGImageP
 func delay(_ i: Int) -> Double {
   ((Double(i + 1) * 100 / fps).rounded() - (Double(i) * 100 / fps).rounded()) / 100
 }
-var written = 0
 for i in 0..<count {
-  let shift = a.count > 9 ? Double(a[9])! : 0
   let t = CMTime(seconds: start + (Double(i) / fps + shift).truncatingRemainder(dividingBy: end - start), preferredTimescale: 600)
   // A skipped frame would shorten the GIF, so a frame that fails stops the tool.
   let full: CGImage
@@ -43,14 +51,27 @@ for i in 0..<count {
     fail("could not crop frame \(i)")
   }
   let outH = width * h / full.width
-  let ctx = CGContext(data: nil, width: width, height: outH, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+  guard let ctx = CGContext(data: nil, width: width, height: outH, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+    fail("could not draw frame \(i) at \(width)x\(outH)")
+  }
   ctx.interpolationQuality = .high
   ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: width, height: outH))
+  guard let image = ctx.makeImage() else { fail("could not draw frame \(i) at \(width)x\(outH)") }
   let frameProps = [kCGImagePropertyGIFDictionary: [
     kCGImagePropertyGIFDelayTime: delay(i), kCGImagePropertyGIFUnclampedDelayTime: delay(i),
   ]] as CFDictionary
-  CGImageDestinationAddImage(dest, ctx.makeImage()!, frameProps)
-  written += 1
+  CGImageDestinationAddImage(dest, image, frameProps)
 }
-guard CGImageDestinationFinalize(dest) else { fail("could not write \(a[2])") }
-print("wrote \(written) frames")
+guard CGImageDestinationFinalize(dest) else { fail("could not write \(part.path)") }
+// The finished file takes the place of the output only now. replaceItemAt
+// swaps the two in one step, so a GIF that was there is never missing.
+do {
+  if FileManager.default.fileExists(atPath: out.path) {
+    _ = try FileManager.default.replaceItemAt(out, withItemAt: part)
+  } else {
+    try FileManager.default.moveItem(at: part, to: out)
+  }
+} catch {
+  fail("could not move the file to \(out.path): \(error.localizedDescription)")
+}
+print("wrote \(count) frames")

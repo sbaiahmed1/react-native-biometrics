@@ -1,21 +1,42 @@
 import AVFoundation
 import ImageIO
 // encode <framesDir> <out.mp4> <fps> <count> [width height bitrate]
-let a = CommandLine.arguments
-let fps = Int32(a[3])!, count = Int(a[4])!
+
+// The film is written to a file of its own, which a failed run removes.
+var unfinished: URL?
 func fail(_ message: String) -> Never {
+  if let unfinished { try? FileManager.default.removeItem(at: unfinished) }
   FileHandle.standardError.write(Data("encode: \(message)\n".utf8))
   exit(1)
 }
+let a = CommandLine.arguments
+guard a.count >= 5, a.count <= 8, let fps = Int32(a[3]), let count = Int(a[4]), fps > 0, count > 0 else {
+  fail("usage: encode <framesDir> <out.mp4> <fps> <count> [width height bitrate]")
+}
 func load(_ i: Int) -> CGImage {
   let url = URL(fileURLWithPath: "\(a[1])/\(String(format: "%05d", i)).png")
-  return CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(url as CFURL, nil)!, 0, nil)!
+  guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+    let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+  else { fail("could not read \(url.path)") }
+  return image
+}
+// A number that is given has to be one: a typo must not become the default.
+func number(_ at: Int, or fallback: Int) -> Int {
+  guard a.count > at else { return fallback }
+  guard let value = Int(a[at]), value > 0 else { fail("\(a[at]) is not a size or a bit rate") }
+  return value
 }
 let first = load(0)
-let w = a.count > 5 ? Int(a[5])! : first.width, h = a.count > 6 ? Int(a[6])! : first.height
-let bitrate = a.count > 7 ? Int(a[7])! : 9_000_000
-try? FileManager.default.removeItem(atPath: a[2])
-let writer = try! AVAssetWriter(outputURL: URL(fileURLWithPath: a[2]), fileType: .mp4)
+let w = number(5, or: first.width), h = number(6, or: first.height)
+let bitrate = number(7, or: 9_000_000)
+let out = URL(fileURLWithPath: a[2])
+let part = out.deletingPathExtension().appendingPathExtension("part.mp4")
+try? FileManager.default.removeItem(at: part)
+unfinished = part
+let writer: AVAssetWriter
+do { writer = try AVAssetWriter(outputURL: part, fileType: .mp4) } catch {
+  fail("could not create \(part.path): \(error.localizedDescription)")
+}
 let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
   AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h,
   AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitrate, AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel],
@@ -24,7 +45,7 @@ let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sour
   kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h,
 ])
 writer.add(input)
-guard writer.startWriting() else { fail("could not start writing \(a[2]): \(String(describing: writer.error))") }
+guard writer.startWriting() else { fail("could not start writing \(part.path): \(String(describing: writer.error))") }
 writer.startSession(atSourceTime: .zero)
 for i in 0..<count {
   // A writer that failed never becomes ready again, so check it while waiting.
@@ -33,13 +54,17 @@ for i in 0..<count {
     usleep(2000)
   }
   var pb: CVPixelBuffer?
-  CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &pb)
-  CVPixelBufferLockBaseAddress(pb!, [])
-  let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pb!), width: w, height: h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pb!), space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue)!
+  guard let pool = adaptor.pixelBufferPool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb) == kCVReturnSuccess,
+    let buffer = pb
+  else { fail("no picture buffer for frame \(i)") }
+  CVPixelBufferLockBaseAddress(buffer, [])
+  guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: w, height: h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) else {
+    fail("could not draw frame \(i) at \(w)x\(h)")
+  }
   ctx.interpolationQuality = .high
   ctx.draw(load(i), in: CGRect(x: 0, y: 0, width: w, height: h))
-  CVPixelBufferUnlockBaseAddress(pb!, [])
-  guard adaptor.append(pb!, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: fps)) else {
+  CVPixelBufferUnlockBaseAddress(buffer, [])
+  guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: fps)) else {
     fail("frame \(i) was not written: \(String(describing: writer.error))")
   }
 }
@@ -48,4 +73,15 @@ let sem = DispatchSemaphore(value: 0)
 writer.finishWriting { sem.signal() }
 sem.wait()
 guard writer.status == .completed else { fail("the file was not written: \(String(describing: writer.error))") }
+// The finished file takes the place of the output only now. replaceItemAt
+// swaps the two in one step, so a film that was there is never missing.
+do {
+  if FileManager.default.fileExists(atPath: out.path) {
+    _ = try FileManager.default.replaceItemAt(out, withItemAt: part)
+  } else {
+    try FileManager.default.moveItem(at: part, to: out)
+  }
+} catch {
+  fail("could not move the file to \(out.path): \(error.localizedDescription)")
+}
 print("encoded \(count) frames \(w)x\(h)")
