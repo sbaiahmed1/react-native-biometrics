@@ -207,6 +207,9 @@ export default function KeysScreen({
 
   const create = () =>
     run('createKeys()', async () => {
+      // The default alias is read when the app opens. Until then there is
+      // no alias to create a key under.
+      if (!alias) return { ok: false, title: 'The alias is not read yet' };
       const result = await createKeys(alias, keyType);
       signature.current = '';
       await refresh(alias, true);
@@ -229,7 +232,9 @@ export default function KeysScreen({
 
   const working = busy === 'createKeys()' || busy === 'verifyKeySignature()';
   // The card speaks for the selected alias only once it was read for it.
-  const read = cardKey.alias === alias;
+  // Until the default alias is known there is no alias to speak for, so
+  // the card is not read yet and its action stays off.
+  const read = alias !== '' && cardKey.alias === alias;
   const present = read && cardKey.state === 'present';
   const invalidated = present && cardKey.usable === false;
 
@@ -360,9 +365,12 @@ export default function KeysScreen({
               const result = await getKeyAttributes(alias);
               return {
                 ok: result.exists,
+                // A read that failed is not a missing key.
                 title: result.exists
                   ? 'Key attributes'
-                  : 'No key with this alias',
+                  : result.error
+                    ? 'The key could not be read'
+                    : 'No key with this alias',
                 data: result.attributes ?? result,
               };
             })
@@ -379,12 +387,19 @@ export default function KeysScreen({
           danger
           onPress={() =>
             run('deleteKeys()', async () => {
+              // deleteKeys() also succeeds when there was no key, so the
+              // row asks first to say which of the two happened.
+              const existed = await keyExists(alias).catch(() => undefined);
               const result = await deleteKeys(alias);
               signature.current = '';
               await refresh(alias, true);
               return {
-                ok: result.success,
-                title: result.success ? 'Key pair deleted' : 'Nothing deleted',
+                ok: result.success && existed !== false,
+                title: !result.success
+                  ? 'Nothing deleted'
+                  : existed === false
+                    ? 'No key to delete'
+                    : 'Key pair deleted',
                 data: result,
               };
             })

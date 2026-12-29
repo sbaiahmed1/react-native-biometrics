@@ -468,7 +468,7 @@ const TILTS = [-5, 4, -3, 6, -4];
 export function KeyTag({ alias, index }: { alias: string; index: number }) {
   const theme = useTheme();
   return (
-    <View style={styles.tag} accessibilityLabel={`Key ${alias}`}>
+    <View style={styles.tag} accessible accessibilityLabel={`Key ${alias}`}>
       <View
         style={[
           styles.tagTile,

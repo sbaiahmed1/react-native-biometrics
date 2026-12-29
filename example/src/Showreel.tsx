@@ -45,6 +45,8 @@ type Take = {
   key: string;
   /** Whether the first step found a sensor. */
   ready: boolean;
+  /** Whether this run made the key, and so may delete it. */
+  created: boolean;
   signature: string;
 };
 
@@ -123,6 +125,7 @@ const stepsOf = (take: Take): Step[] => [
         false,
         true
       );
+      take.created = true;
       return {
         ok: Boolean(publicKey),
         title: 'Key pair created',
@@ -177,6 +180,7 @@ export default function Showreel({ onDone }: { onDone: () => void }) {
   const take = useRef<Take>({
     key: `showreel-${Date.now()}`,
     ready: false,
+    created: false,
     signature: '',
   }).current;
   const steps = useRef(stepsOf(take)).current;
@@ -202,7 +206,7 @@ export default function Showreel({ onDone }: { onDone: () => void }) {
         const outcome = await step.run().catch((error) => ({
           ok: false,
           title: 'Error',
-          detail: String(error),
+          detail: codeOf(error),
         }));
         await wait(step.reveal);
         if (!live) return;
@@ -215,8 +219,9 @@ export default function Showreel({ onDone }: { onDone: () => void }) {
     return () => {
       live = false;
       timers.forEach(clearTimeout);
-      // The key of this run goes with it, also when it is left early.
-      deleteKeys(take.key).catch(() => undefined);
+      // The key of this run goes with it, also when it is left early. A
+      // key that this run did not make is never deleted.
+      if (take.created) deleteKeys(take.key).catch(() => undefined);
     };
   }, [onDone, steps, take]);
 
