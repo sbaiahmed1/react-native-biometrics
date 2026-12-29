@@ -157,7 +157,7 @@ jest.mock('@sbaiahmed1/react-native-biometrics', () => {
 });
 ```
 
-Anything not listed stays real and rejects with `NATIVE_MODULE_UNAVAILABLE`.
+Anything not listed stays real. An unlisted native call rejects with `NATIVE_MODULE_UNAVAILABLE`, and the JavaScript-only helpers keep working.
 
 Failures come in the two styles the library uses, and the codes differ per platform. Test both styles with each platform's code. Each statement below sets up one test:
 
@@ -217,9 +217,9 @@ The unscoped package by SelfLender used a class. This package uses functions, an
 
 | Old call | Use here | Watch for |
 |---|---|---|
-| `new ReactNativeBiometrics({ allowDeviceCredentials })` | No instance | Pass `allowDeviceCredentials` per call: to `authenticateWithOptions`, and to `createKeysWithOptions` for keys. |
+| `new ReactNativeBiometrics({ allowDeviceCredentials })` | No instance | Pass `allowDeviceCredentials` per call: to `authenticateWithOptions`, and to `createKeysWithOptions` for keys. For a key, Android needs Android 11 or later, and creation rejects below it. |
 | `rnBiometrics.isSensorAvailable()` | `isSensorAvailable()` | `BiometryTypes` is exported under the same name. Android reports `'Biometrics'`. |
-| `simplePrompt({ promptMessage })` | `simplePrompt(message)` or `authenticateWithOptions({ title })` | The message is positional, and **a cancel rejects**. Code that only checks `result.success` needs a `try`/`catch`. |
+| `simplePrompt({ promptMessage })` | `simplePrompt(message)` or `authenticateWithOptions({ title })` | The message is positional, and **a cancel rejects**. Code that only checks `result.success` needs a `try`/`catch`. If the old instance allowed device credentials, use `authenticateWithOptions` with `allowDeviceCredentials: true`: `simplePrompt` is biometric-only on iOS. |
 | `biometricKeysExist()` | `keyExists(alias)`, which resolves a boolean | Not `validateKeyIntegrity`, which prompts. Test the result for truthiness: on iOS a failed lookup can resolve `undefined`. |
 | `createKeys()` | `createKeysWithOptions({ keyAlias, keyType })` | The key type defaults differ per platform here. If the server verifies RSA signatures today, pass `keyType: 'rsa2048'`, or move to `'ec256'` and update the verifier. |
 | `createSignature({ promptMessage, payload })` | `signWithOptions({ keyAlias, data: payload, promptTitle })` | It resolves `{ success, signature, errorCode }`, also on cancel. Check `success`. |

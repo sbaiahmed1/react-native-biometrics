@@ -28,7 +28,7 @@ const sensor = await isSensorAvailable(); // call it without options: see `biome
 What follows from this:
 
 - **Wording.** Android cannot tell a face from a fingerprint, so label by type on iOS and fall back to a neutral word. Keep the labels in a map of your own, such as `const BIOMETRY_NAMES: Record<string, string> = { FaceID: 'Face ID', TouchID: 'Touch ID', OpticID: 'Optic ID' }`, and read it with `BIOMETRY_NAMES[sensor.biometryType ?? ''] ?? 'Biometrics'`. `BiometryTypes` is exported for comparisons.
-- **Keys on Android need strong biometrics.** From the default call, `available: true` with `biometricStrength: 'weak'` means prompts work and key creation will not. Test `sensor.biometricStrength !== BiometricStrength.Weak`, which is also true on iOS where the field is missing. Run this test on the default call only.
+- **Keys on Android need strong biometrics.** From the default call, `available: true` with `biometricStrength: 'weak'` means prompts work and creating a biometric-only key will not. A prompt-free key can still be created, and on Android 11 and later so can a key that allows the device credential. Test `sensor.biometricStrength !== BiometricStrength.Weak`, which is also true on iOS where the field is missing. Run this test on the default call only.
 - **The Face ID permission.** The first Face ID use shows a system alert. If the user declines, the result is `available: false` with `BIOMETRY_NOT_AVAILABLE`, and only the Settings app can turn it back on (`Linking.openSettings()`).
 
 ## `simplePrompt` or `authenticateWithOptions`
@@ -60,7 +60,7 @@ To get the same behavior on both platforms:
 - **Biometrics only:** leave `allowDeviceCredentials` at `false`.
 - **Passcode allowed:** set `allowDeviceCredentials: true` and leave `disableDeviceFallback` unset.
 
-`Strong` is a preference on Android, not a requirement. When Class 3 is required, leave `allowDeviceCredentials` at `false` and check `result.biometricStrength === 'strong'` after the prompt. The field is worked out before the prompt opens and does not say what the user used: with `allowDeviceCredentials: true` it stays `'strong'` after a PIN, and on Android 10 and earlier that prompt also accepts a weak biometric.
+`Strong` is a preference on Android, not a requirement. When Class 3 is required, leave `allowDeviceCredentials` at `false` and check `result.biometricStrength === 'strong'` after the prompt. The field is worked out before the prompt opens and does not say what the user used: with `allowDeviceCredentials: true` it keeps that value, `'strong'` or `'weak'`, after a PIN, and on Android 10 and earlier that prompt also accepts a weak biometric.
 
 ## What a successful result contains
 
