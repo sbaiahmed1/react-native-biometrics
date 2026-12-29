@@ -44,7 +44,7 @@ type KeyCreationResult = {
 | Behavior | iOS | Android |
 |----------|-----|---------|
 | **Biometric prompt during `createKeys()`** | Silent - no prompt shown | Silent - no prompt shown |
-| **Key storage** | EC256 uses the Secure Enclave on a device. RSA uses the regular Keychain | Android Keystore. The key is created in StrongBox when the device has it. Otherwise it is kept where the device's Keystore puts it |
+| **Key storage** | EC256 uses the Secure Enclave on a device. RSA uses the regular Keychain | Android Keystore. The library tries StrongBox first when the device has it. A key outside StrongBox is kept where the device's Keystore puts it |
 | **Authentication requirement** | Enforced when the key is used (e.g. `verifyKeySignature()`) | Enforced when the key is used (e.g. `verifyKeySignature()`) |
 | **Requirement at creation time** | A device passcode must be set | A strong (Class 3) biometric must be enrolled — or a device credential when `allowDeviceCredentials: true` (API 30+) |
 
@@ -86,7 +86,7 @@ const createKeysWithOptions = (options?: {
 
 With `requireAuthentication: false`:
 
-- The key is stored in the Android Keystore / iOS Keychain, and using it never requires user authentication. The library has no function that returns a private key. Android Keystore keys and iOS Secure Enclave keys cannot be exported from the hardware. Hardware residency depends on platform and key type — Android keys are in StrongBox when the device has it and otherwise where the device's Keystore puts them, iOS EC keys use the Secure Enclave on device, while iOS RSA keys live in the regular Keychain without hardware protection.
+- The key is stored in the Android Keystore / iOS Keychain, and using it never requires user authentication. The library has no function that returns a private key. Android Keystore keys and iOS Secure Enclave keys cannot be exported from the hardware. Hardware residency depends on platform and key type — on Android the library tries StrongBox first when the device has it, and a key outside StrongBox is kept where the device's Keystore puts it, iOS EC keys use the Secure Enclave on device, while iOS RSA keys live in the regular Keychain without hardware protection.
 - No biometric enrollment or passcode is required at creation time on either platform (iOS uses `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, so the key is only usable while the device is unlocked).
 
 **Example:**
