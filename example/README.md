@@ -34,7 +34,7 @@ The library is a TurboModule, so the app runs React Native's new architecture on
 | --- | --- | --- | --- |
 | ![The Authenticate section](./screenshots/authenticate.jpg) | ![The Keys section](./screenshots/keys.jpg) | ![The Changes section](./screenshots/changes.jpg) | ![The Debug section](./screenshots/debug.jpg) |
 
-The app follows the system's light or dark appearance and has four sections. Swipe sideways, or tap a title, to move between them. Every call to the library shows its result on the bar at the bottom of the screen: press the bar to read the fields that came back.
+The app follows the system's light or dark appearance and has four sections. Swipe sideways, or tap a title, to move between them. Every library call made from a section shows its result on the bar at the bottom of the screen: press the bar to read the fields that came back. The showreel shows its results on its own screen.
 
 - **Authenticate** (`src/screens/AuthScreen.tsx`): sensor availability, the simple prompt, the prompt with a passcode fallback, strong and weak biometrics
 - **Keys** (`src/screens/KeysScreen.tsx`): key aliases, EC256 and RSA2048 key pairs, biometric signing, integrity and validity checks, and signing without a prompt

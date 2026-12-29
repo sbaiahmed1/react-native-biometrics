@@ -43,10 +43,13 @@ type Result = { ok: boolean; title: string; detail?: string };
 type Take = {
   /** An alias of its own, so no key of the user is ever replaced. */
   key: string;
-  /** Whether the first step found a sensor. */
-  ready: boolean;
-  /** Whether this run made the key, and so may delete it. */
-  created: boolean;
+  /** Whether the first step found a sensor. Undefined when it failed. */
+  ready?: boolean;
+  /**
+   * The making of this run's key, once it has started. The key is deleted
+   * only after this resolves, so a key the run did not make is left alone.
+   */
+  creating?: Promise<unknown>;
   signature: string;
 };
 
@@ -91,7 +94,12 @@ const stepsOf = (take: Take): Step[] => [
     run: async () => {
       // Without a sensor, Android would ask for the screen lock here.
       if (!take.ready) {
-        return { ok: false, title: 'No sensor', detail: 'prompt skipped' };
+        return {
+          ok: false,
+          // A check that failed found nothing, which is not "no sensor".
+          title: take.ready === false ? 'No sensor' : 'Sensor not read',
+          detail: 'prompt skipped',
+        };
       }
       try {
         const result = await simplePrompt('Confirm it’s you');
@@ -118,14 +126,9 @@ const stepsOf = (take: Take): Step[] => [
     reveal: 9.8,
     run: async () => {
       // failIfExists: the alias is new, and nothing may be replaced.
-      const { publicKey } = await createKeys(
-        take.key,
-        'ec256',
-        undefined,
-        false,
-        true
-      );
-      take.created = true;
+      const creating = createKeys(take.key, 'ec256', undefined, false, true);
+      take.creating = creating;
+      const { publicKey } = await creating;
       return {
         ok: Boolean(publicKey),
         title: 'Key pair created',
@@ -179,8 +182,6 @@ export default function Showreel({ onDone }: { onDone: () => void }) {
   const started = useRef(Date.now());
   const take = useRef<Take>({
     key: `showreel-${Date.now()}`,
-    ready: false,
-    created: false,
     signature: '',
   }).current;
   const steps = useRef(stepsOf(take)).current;
@@ -219,9 +220,10 @@ export default function Showreel({ onDone }: { onDone: () => void }) {
     return () => {
       live = false;
       timers.forEach(clearTimeout);
-      // The key of this run goes with it, also when it is left early. A
-      // key that this run did not make is never deleted.
-      if (take.created) deleteKeys(take.key).catch(() => undefined);
+      // The key of this run goes with it, also when the run is left while
+      // the key is still being made. A key that this run did not make,
+      // because the making was refused, is never deleted.
+      take.creating?.then(() => deleteKeys(take.key)).catch(() => undefined);
     };
   }, [onDone, steps, take]);
 

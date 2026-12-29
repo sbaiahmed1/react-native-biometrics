@@ -38,7 +38,7 @@ export default function DebugScreen({
 }: {
   onPlayShowreel: () => void;
 }) {
-  const { run, busy } = useResults();
+  const { run, report, busy } = useResults();
   const [diagnostics, setDiagnostics] = useState<DiagnosticInfo | null>(null);
   const [test, setTest] = useState<BiometricTestResult | null>(null);
   const [integrity, setIntegrity] = useState<DeviceIntegrityResult | null>(
@@ -211,8 +211,10 @@ export default function DebugScreen({
             <Fact
               label="Rooted or jailbroken"
               value={
-                integrity.isRooted === undefined &&
-                integrity.isJailbroken === undefined
+                // A check that failed still fills these fields in.
+                undetermined(integrity) ||
+                (integrity.isRooted === undefined &&
+                  integrity.isJailbroken === undefined)
                   ? 'Unknown'
                   : integrity.isRooted || integrity.isJailbroken
                     ? 'Yes'
@@ -222,6 +224,7 @@ export default function DebugScreen({
             <Fact
               label="Runtime hooks"
               value={
+                undetermined(integrity) ||
                 integrity.hasRuntimeHooks === undefined
                   ? 'Unknown'
                   : integrity.hasRuntimeHooks
@@ -291,7 +294,15 @@ export default function DebugScreen({
           title="Coloured output"
           api="configureLogger({ useColors })"
           value={colors}
-          onValueChange={setColors}
+          onValueChange={(on) => {
+            setColors(on);
+            report({
+              api: 'configureLogger({ useColors })',
+              ok: true,
+              title: `Coloured output ${on ? 'on' : 'off'}`,
+              data: { useColors: on },
+            });
+          }}
         />
         <Row
           title="Write one line per level"

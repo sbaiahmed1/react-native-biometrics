@@ -201,17 +201,30 @@ export default function KeysScreen({
     refresh(typedNow.current);
   }, [refresh, refreshed]);
 
+  // While the alias is typed, the card and the tags follow it: a key that
+  // exists under the typed alias has to count and show as well.
   useEffect(() => {
-    readCard(typed).catch(() => undefined);
-  }, [readCard, typed]);
+    refresh(typed);
+  }, [refresh, typed]);
 
   const create = () =>
     run('createKeys()', async () => {
       // The default alias is read when the app opens. Until then there is
       // no alias to create a key under.
       if (!alias) return { ok: false, title: 'The alias is not read yet' };
+      // Creating replaces the key under the alias. When that key could not
+      // be read, it is read again first, and nothing is created.
+      if (cardKey.alias === alias && cardKey.state === 'unknown') {
+        await readCard(alias);
+        return {
+          ok: false,
+          title: 'Read the key first',
+          data: { hint: 'The key under this alias could not be read' },
+        };
+      }
       const result = await createKeys(alias, keyType);
       signature.current = '';
+      if (alias === NO_AUTH_KEY) noAuthSignature.current = null;
       await refresh(alias, true);
       return {
         title: `${keyType.toUpperCase()} key pair created`,
@@ -388,10 +401,19 @@ export default function KeysScreen({
           onPress={() =>
             run('deleteKeys()', async () => {
               // deleteKeys() also succeeds when there was no key, so the
-              // row asks first to say which of the two happened.
-              const existed = await keyExists(alias).catch(() => undefined);
+              // row asks first to say which of the two happened. A key that
+              // can't be read is neither: it stays unknown.
+              const before = await getKeyAttributes(alias).catch(
+                () => undefined
+              );
+              const existed = before?.exists
+                ? true
+                : before && !before.error
+                  ? false
+                  : undefined;
               const result = await deleteKeys(alias);
               signature.current = '';
+              if (alias === NO_AUTH_KEY) noAuthSignature.current = null;
               await refresh(alias, true);
               return {
                 ok: result.success && existed !== false,

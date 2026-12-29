@@ -140,6 +140,10 @@ export default function AuthScreen() {
     ? method(answer, answered, biometry)
     : undefined;
 
+  // What the facts show while the sensor is not read: still reading, or a
+  // read that failed. Neither says the sensor is unavailable.
+  const unknown = unread ? 'Unknown' : '…';
+
   // The code of the failure that the sentence is about, if there is one.
   const code = answer
     ? answer.success
@@ -196,11 +200,18 @@ export default function AuthScreen() {
           data: result,
         };
       } catch (error) {
-        // A cancelled prompt rejects, and so does one that could not run.
-        // The sentence tells the two apart, and neither is a failed check.
+        // A prompt rejects when it was cancelled, when the face or finger
+        // did not match, and when it could not run. The sentence tells the
+        // three apart.
         const reason = errorCode(error);
         setAnswer({ success: false, errorCode: reason });
-        setRejected(reason?.includes('CANCEL') ? 'cancelled' : 'failed');
+        setRejected(
+          reason?.includes('CANCEL')
+            ? 'cancelled'
+            : reason === 'AUTHENTICATION_FAILED'
+              ? null
+              : 'failed'
+        );
         throw error;
       }
     });
@@ -284,12 +295,14 @@ export default function AuthScreen() {
       <Group title="This device">
         <Fact
           label="Biometry"
-          value={sensor?.available ? biometry : 'Unavailable'}
+          value={
+            sensor ? (sensor.available ? biometry : 'Unavailable') : unknown
+          }
           danger={sensor ? !sensor.available : false}
         />
         <Fact
           label="Passcode"
-          value={sensor ? (sensor.isDeviceSecure ? 'Set' : 'Not set') : '…'}
+          value={sensor ? (sensor.isDeviceSecure ? 'Set' : 'Not set') : unknown}
         />
         {sensor?.error ? (
           <Fact label="Error" value={sensor.error} danger />
