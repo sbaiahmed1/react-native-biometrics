@@ -567,8 +567,9 @@ export type BiometricSensorInfo = {
   error?: string;
   errorCode?: string;
   /**
-   * Set on Android when the library used weak biometrics because strong ones
-   * could not be used.
+   * Android only. Present when strong biometrics could not be used and weak
+   * ones could. At run time the value is the string 'weak', not `true`, so
+   * test it for truthiness.
    */
   fallbackUsed?: boolean;
   biometricStrength?: BiometricStrength;
@@ -600,10 +601,16 @@ export type BiometricAuthResult = {
   /** Not set: a failure rejects the promise, and `error.code` has the code. */
   errorCode?: string;
   /**
-   * Set on Android when the library used weak biometrics because strong ones
-   * could not be used.
+   * Android only. Present when strong biometrics could not be used and weak
+   * ones could. At run time the value is the string 'weak', not `true`, so
+   * test it for truthiness.
    */
   fallbackUsed?: boolean;
+  /**
+   * Android only, from authenticateWithOptions(): the biometric class that
+   * could be used when the prompt was built. When no biometric could be used,
+   * it is the string 'unavailable' at run time, which this type does not list.
+   */
   biometricStrength?: BiometricStrength;
   authType?: AuthType;
 };
@@ -626,8 +633,9 @@ export type CreateKeysOptions = {
    * the existing biometric-gated behavior. When false, the key is created
    * without any user-authentication requirement so {@link sign} works without
    * a prompt. The library has no function that returns a private key. The key
-   * is hardware-backed where supported (Android TEE/StrongBox, iOS Secure
-   * Enclave for EC keys; iOS RSA keys reside in the regular Keychain).
+   * is hardware-backed where the device supports it (on Android, StrongBox or
+   * the device's default Keystore; on an iOS device, the Secure Enclave for EC
+   * keys; iOS RSA keys reside in the regular Keychain).
    */
   requireAuthentication?: boolean;
   /**
@@ -643,14 +651,15 @@ export type CreateKeysOptions = {
   failIfExists?: boolean;
   /**
    * Android only; ignored on iOS. When true (default), the key is created in
-   * StrongBox if the device has one, falling back to the TEE if StrongBox
-   * generation fails. When false, StrongBox is skipped and the key is created
-   * in the TEE.
+   * StrongBox if the device has one. If StrongBox generation fails, the key is
+   * created again without StrongBox. When false, StrongBox is skipped. Outside
+   * StrongBox, the key is kept where the device's Keystore puts it, usually
+   * the TEE.
    *
    * Leave this at the default unless StrongBox is known to misbehave on the
    * device, e.g. signing fails with KEY_USER_NOT_AUTHENTICATED right after a
-   * successful prompt. A TEE key is still hardware-backed and non-exportable,
-   * but StrongBox offers stronger isolation, so opting out lowers the key's
+   * successful prompt. A key outside StrongBox is still non-exportable, but
+   * StrongBox offers stronger isolation, so opting out lowers the key's
    * protection. The setting applies at creation: recreate the key to change it.
    */
   useStrongBox?: boolean;
