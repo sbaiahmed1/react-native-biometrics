@@ -2,17 +2,17 @@
 
 ## Product
 
-The example app of `@sbaiahmed1/react-native-biometrics`. Developers open it to try each call of the library on a real device and to read what comes back. It also plays a short sequence by itself, which is recorded for the promo film.
+The example app of `@sbaiahmed1/react-native-biometrics`. Developers open it to try the main calls of the library on a real device and to read what comes back. It also plays a short sequence by itself, which is recorded for the promo film.
 
 - Platforms: iOS and Android, in the system's light or dark appearance.
 - Brand object: the fingerprint mark of the docs site (`website/static/img/logo.svg`), and its blue.
-- Must stay: every library call stays reachable, only one call runs at a time, change detection keeps listening on another section, and the showreel keeps its steps and its clock.
+- Must stay: every call in the list of features stays reachable, only one call runs at a time, change detection keeps listening on another section, and the showreel keeps its steps and its clock.
 - Forbidden: a call or a result the library does not have.
-- Features that exist:
+- Features that exist, each with a control in the app:
   - Sensor: `isSensorAvailable()`, with strong or weak biometrics.
   - Prompts: `simplePrompt()` and `authenticateWithOptions()`, with a passcode fallback, strong or weak biometrics.
   - Keys: `createKeys()`, `createKeysWithOptions()`, `deleteKeys()`, `getAllKeys()`, `keyExists()`, `getPublicKey()`, `getKeyAttributes()`, `validateKeyIntegrity()`, `isKeyValid()`, `configureKeyAlias()`, `getDefaultKeyAlias()`.
-  - Signatures: `verifyKeySignature()`, `signWithOptions()`, `sign()` without a prompt, `validateSignature()`.
+  - Signatures: `verifyKeySignature()`, `sign()` without a prompt, `validateSignature()`, and `signWithOptions()` in the showreel.
   - Changes: `startBiometricChangeDetection()`, `stopBiometricChangeDetection()`, `subscribeToBiometricChanges()`, `unsubscribeFromBiometricChanges()`.
   - Debug: `getDiagnosticInfo()`, `runBiometricTest()`, `getDeviceIntegrityStatus()`, `setDebugMode()`, `configureLogger()`, `logger`.
 

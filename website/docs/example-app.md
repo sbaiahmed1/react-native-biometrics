@@ -2,11 +2,11 @@
 title: Example App
 ---
 
-The repository includes an example app that calls every function of the library on a real device and shows what each call returns.
+The repository includes an example app that calls the main functions of the library on a real device and shows what each call returns.
 
 ## Sections
 
-The app has four sections. Swipe sideways, or tap a title, to move between them. Every action shows its result on the bar at the bottom of the screen: press the bar to read the fields that came back.
+The app has four sections. Swipe sideways, or tap a title, to move between them. Every call to the library shows its result on the bar at the bottom of the screen: press the bar to read the fields that came back.
 
 ### Authenticate
 
@@ -20,7 +20,7 @@ Source: `example/src/screens/AuthScreen.tsx`
 
 Source: `example/src/screens/KeysScreen.tsx`
 
-- Creates, replaces, lists and deletes EC256 and RSA2048 key pairs under an alias.
+- Creates, replaces and deletes EC256 and RSA2048 key pairs under an alias, and lists the keys under it.
 - Signs a payload after a biometric check and validates the signature.
 - Checks key integrity, reads key attributes, and checks whether a key is still usable with `isKeyValid()`.
 - Creates a key with `requireAuthentication: false` and signs with `sign()` without a prompt.
