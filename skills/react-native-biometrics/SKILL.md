@@ -31,8 +31,8 @@ import {
 | Need | Use | What it proves |
 |---|---|---|
 | Hide a screen, unlock the app, confirm someone is there | A prompt: `authenticateWithOptions` | The OS said yes on this device. A server cannot check it. |
-| Approve something a server must trust: a payment, a login, a sensitive change | A key: `createKeysWithOptions`, then `signWithOptions` over a challenge from the server | Possession of a key the device holds and only a biometric unlocks. The server verifies the signature. |
-| Tie requests to this device with no user interaction | A prompt-free key: `createKeysWithOptions({ requireAuthentication: false })`, then `sign` | Possession of the device key. Nothing about who holds the phone. |
+| Approve something a server must trust: a payment, a login, a sensitive change | A key: `createKeysWithOptions`, then `signWithOptions` over a challenge from the server | Possession of the private key whose public key the server registered. The server verifies the signature. That the key stays on the device and that only a biometric unlocks it follows from how the app created the key. The signature does not show it. |
+| Tie requests to this device with no user interaction | A prompt-free key: `createKeysWithOptions({ requireAuthentication: false })`, then `sign` | Possession of the registered private key. Nothing about who holds the phone. |
 
 A prompt result is a value in JavaScript, and code in a compromised app can skip it. Don't release a secret or call a privileged endpoint on a prompt alone.
 
@@ -69,7 +69,7 @@ A cancel is not an error. Leave the user where they were and show nothing.
 
 Android lets only Class 3 ("strong") biometrics or the device credential unlock a Keystore key. Camera face unlock is Class 2 on most phones. So:
 
-- `isSensorAvailable()` can answer `available: true` with `biometricStrength: 'weak'`. Creating a key then rejects with `CREATE_KEYS_ERROR`. Check the strength before offering a key-based feature. Make that check with no options: asked for `BiometricStrength.Weak`, it answers `'weak'` on a device with strong biometrics too.
+- `isSensorAvailable()` can answer `available: true` with `biometricStrength: 'weak'`. Creating a biometric-only key then rejects with `CREATE_KEYS_ERROR`. Check the strength before offering a feature that needs such a key. A prompt-free key can still be created, and so can a key that allows the device credential on Android 11 and later, so don't hide those features behind this check. Make the check with no options: asked for `BiometricStrength.Weak`, it answers `'weak'` on a device with strong biometrics too.
 - `signWithOptions` never offers weak face unlock, whatever `biometricStrength` you pass it.
 - For those users, either create the key with `allowDeviceCredentials: true` (Android 11 and later) so the PIN can unlock it, or prompt with `authenticateWithOptions` and then `sign()` with a prompt-free key. Both cost something. A key that accepts the device credential is no longer invalidated when a fingerprint or face is added, on either platform, and anyone who knows the PIN can use it. With the second, only your code links the prompt to the signature.
 
@@ -159,11 +159,32 @@ import { type BiometricFailure, biometricFailure } from './biometricErrors';
 
 const KEY_ALIAS = 'com.acme.wallet.approvals';
 
+/**
+ * Sends the key and the signature to the server. It resolves when the server
+ * answered: 'stored' or 'refused'. It rejects when no answer arrived, and then
+ * the server may or may not have stored the key.
+ */
+type Register = (spkiBase64: string, signature: string) => Promise<'stored' | 'refused'>;
+
+// One enrollment at a time. A second one would replace the key of the first,
+// and the cleanup of the first would then delete the key of the second. With
+// several aliases, keep one flag for each.
+let enrolling = false;
+
 /** `challenge` comes from the server and is single-use. */
-export async function enrollDevice(
-  challenge: string,
-  registerPublicKey: (spkiBase64: string, signature: string) => Promise<void>
-): Promise<void> {
+export async function enrollDevice(challenge: string, register: Register): Promise<void> {
+  if (enrolling) {
+    throw new Error('An enrollment is already running');
+  }
+  enrolling = true;
+  try {
+    await enroll(challenge, register);
+  } finally {
+    enrolling = false;
+  }
+}
+
+async function enroll(challenge: string, register: Register): Promise<void> {
   const sensor = await isSensorAvailable();
   // Android answers available:true for weak (Class 2) biometrics too, and
   // those cannot unlock a key. iOS leaves biometricStrength undefined.
@@ -179,8 +200,9 @@ export async function enrollDevice(
     biometricStrength: BiometricStrength.Strong, // iOS: a new face or finger invalidates the key, as on Android
   });
 
+  let signature: string;
   try {
-    // Prove that this device holds the key: sign the server's challenge.
+    // Prove that the app holds the key: sign the server's challenge.
     // This shows the biometric prompt once.
     const proof = await signWithOptions({
       keyAlias: KEY_ALIAS,
@@ -190,12 +212,31 @@ export async function enrollDevice(
     if (!proof.success || !proof.signature) {
       throw Object.assign(new Error('The new key was not confirmed'), { code: proof.errorCode });
     }
-    // The server verifies the signature with this key before it stores the key.
-    // Keep the value: reading it back later can fail on iOS.
-    await registerPublicKey(publicKey, proof.signature);
+    signature = proof.signature;
   } catch (error) {
+    // Nothing was sent, so the server does not know this key.
     await deleteKeys(KEY_ALIAS).catch(() => undefined);
     throw error;
+  }
+
+  let answer: 'stored' | 'refused';
+  try {
+    // The server verifies the signature with this key before it stores the key.
+    // Keep the value: reading it back later can fail on iOS.
+    answer = await register(publicKey, signature);
+  } catch (cause) {
+    // No answer arrived, so the server may hold this key. Keep the key, and
+    // let the caller send the same pair again.
+    throw Object.assign(new Error('The registration got no answer'), {
+      code: 'REGISTRATION_UNKNOWN',
+      publicKey,
+      signature,
+      cause,
+    });
+  }
+  if (answer === 'refused') {
+    await deleteKeys(KEY_ALIAS).catch(() => undefined);
+    throw new Error('The server refused the new key');
   }
 }
 
@@ -240,7 +281,9 @@ export async function approve(challenge: string, title: string): Promise<Approva
 
 On `enroll-again`, make the user sign in with their primary credential before a new key is registered. Otherwise whoever just added a fingerprint gets the approval right back.
 
-The signed challenge at enrollment proves that the device holds the key. It does not show where the key is kept, because the library has no key attestation. Accept a key only in a session that the primary credential opened.
+When `register` rejects, the server's answer did not arrive, and the server may have stored the key. The sample then keeps the key and throws `REGISTRATION_UNKNOWN` with the public key and the signature. Send that same pair again before anything else. For that to work the registration has to be idempotent on the server: a pair it has already stored answers `stored`, and does not fail because the challenge was used. Delete the key and enroll again only when the server answers `refused`.
+
+The signed challenge at enrollment proves that the app holds the private key it registers. It does not show where the key is kept or what unlocks it, because the library has no key attestation. Accept a key only in a session that the primary credential opened.
 
 When several accounts can sign in on one device, put the account in the alias. With one shared alias, the second account's setup replaces the first account's key.
 
