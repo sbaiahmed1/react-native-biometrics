@@ -122,6 +122,9 @@ export default function AuthScreen() {
   const [sensor, setSensor] = useState<BiometricSensorInfo | null>(null);
   const [prompt, setPrompt] = useState<Prompt>('simple');
   const [answer, setAnswer] = useState<BiometricAuthResult | null>(null);
+  // How a prompt that rejected ended: the user cancelled it, or it failed.
+  // A prompt that resolves without success is neither.
+  const [rejected, setRejected] = useState<'cancelled' | 'failed' | null>(null);
   // The code of a first read of the sensor that failed.
   const [unread, setUnread] = useState<string | null>(null);
   // The prompt that gave the answer, since the choice can change after it.
@@ -158,10 +161,19 @@ export default function AuthScreen() {
   const checkSensor = useCallback(
     () =>
       run('isSensorAvailable()', async () => {
-        const info = await isSensorAvailable();
+        // What the screen said before is about an earlier read.
+        setAnswer(null);
+        setRejected(null);
+        let info: BiometricSensorInfo;
+        try {
+          info = await isSensorAvailable();
+        } catch (error) {
+          setSensor(null);
+          setUnread(errorCode(error) ?? 'SENSOR_READ_FAILED');
+          throw error;
+        }
         setSensor(info);
         setUnread(null);
-        setAnswer(null);
         return {
           ok: info.available,
           title: info.available ? 'Sensor available' : 'No sensor available',
@@ -176,6 +188,7 @@ export default function AuthScreen() {
       try {
         const result = await chosen.ask();
         setAnswer(result);
+        setRejected(null);
         setAnswered(prompt);
         return {
           ok: result.success,
@@ -183,8 +196,11 @@ export default function AuthScreen() {
           data: result,
         };
       } catch (error) {
-        // A cancelled prompt rejects. The sentence has to say so as well.
-        setAnswer({ success: false, errorCode: errorCode(error) });
+        // A cancelled prompt rejects, and so does one that could not run.
+        // The sentence tells the two apart, and neither is a failed check.
+        const reason = errorCode(error);
+        setAnswer({ success: false, errorCode: reason });
+        setRejected(reason?.includes('CANCEL') ? 'cancelled' : 'failed');
         throw error;
       }
     });
@@ -210,7 +226,11 @@ export default function AuthScreen() {
                   through ? ` with ${through}` : '',
                   answer.fallbackUsed ? ', after a fallback.' : '.',
                 ]
-              : [{ fact: 'Not authenticated.', danger: true }]
+              : rejected === 'cancelled'
+                ? [{ fact: 'Cancelled.' }, ' Nobody was checked.']
+                : rejected === 'failed'
+                  ? [{ fact: 'The prompt could not finish.', danger: true }]
+                  : [{ fact: 'Not authenticated.', danger: true }]
           }
         />
       ) : sensor ? (

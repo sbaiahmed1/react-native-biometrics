@@ -17,6 +17,10 @@ import { Card, Fact, Group, Page, Pill, Row, Sentence, SwitchRow } from '../ui';
 
 const list = (items: string[]) => items.join(', ') || 'None';
 
+/** True when the integrity check itself failed, so it found nothing. */
+const undetermined = (result: DeviceIntegrityResult) =>
+  Boolean(result.error) || result.riskLevel === 'UNKNOWN';
+
 const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
 
@@ -40,6 +44,8 @@ export default function DebugScreen({
   const [integrity, setIntegrity] = useState<DeviceIntegrityResult | null>(
     null
   );
+  // True when the first read of the device failed.
+  const [unread, setUnread] = useState(false);
   const [debugMode, setDebugModeOn] = useState(false);
   const [colors, setColors] = useState(true);
 
@@ -58,7 +64,7 @@ export default function DebugScreen({
   useEffect(() => {
     getDiagnosticInfo()
       .then(setDiagnostics)
-      .catch(() => undefined);
+      .catch(() => setUnread(true));
   }, []);
 
   // The library keeps its debug mode on the device from one launch to the
@@ -145,7 +151,9 @@ export default function DebugScreen({
                 { fact: diagnostics.deviceModel },
                 '.',
               ]
-            : ['Reading the device.']
+            : unread
+              ? [{ fact: 'The device could not be read.', danger: true }]
+              : ['Reading the device.']
         }
       />
       <View style={styles.afterSentence}>
@@ -175,6 +183,7 @@ export default function DebugScreen({
               run('getDiagnosticInfo()', async () => {
                 const info = await getDiagnosticInfo();
                 setDiagnostics(info);
+                setUnread(false);
                 return {
                   // lastError tells about the device, such as a missing
                   // passcode. It does not mean that this read failed.
@@ -196,18 +205,29 @@ export default function DebugScreen({
           <>
             <Fact
               label="Risk"
-              value={integrity.riskLevel}
-              danger={integrity.isCompromised}
+              value={undetermined(integrity) ? 'Unknown' : integrity.riskLevel}
+              danger={!undetermined(integrity) && integrity.isCompromised}
             />
             <Fact
               label="Rooted or jailbroken"
               value={
-                integrity.isRooted || integrity.isJailbroken ? 'Yes' : 'No'
+                integrity.isRooted === undefined &&
+                integrity.isJailbroken === undefined
+                  ? 'Unknown'
+                  : integrity.isRooted || integrity.isJailbroken
+                    ? 'Yes'
+                    : 'No'
               }
             />
             <Fact
               label="Runtime hooks"
-              value={integrity.hasRuntimeHooks ? 'Found' : 'None'}
+              value={
+                integrity.hasRuntimeHooks === undefined
+                  ? 'Unknown'
+                  : integrity.hasRuntimeHooks
+                    ? 'Found'
+                    : 'None'
+              }
             />
           </>
         ) : null}
@@ -218,6 +238,15 @@ export default function DebugScreen({
             run('getDeviceIntegrityStatus()', async () => {
               const result = await getDeviceIntegrityStatus();
               setIntegrity(result);
+              // A check that failed also says "compromised", with an
+              // unknown risk. That is not a finding about the device.
+              if (undetermined(result)) {
+                return {
+                  ok: false,
+                  title: 'Integrity could not be determined',
+                  data: result,
+                };
+              }
               return {
                 ok: !result.isCompromised,
                 title: result.isCompromised
@@ -232,7 +261,7 @@ export default function DebugScreen({
 
       <Group
         title="Logging"
-        note="Logs go to the Metro terminal. Colours show where ANSI codes are supported."
+        note="The library’s JavaScript logs go to the Metro terminal. The native debug logs go to Logcat on Android and to the Xcode console on iOS. Colours show where ANSI codes are supported."
       >
         <SwitchRow
           title="Native debug logs"
@@ -240,14 +269,20 @@ export default function DebugScreen({
           value={debugMode}
           onValueChange={(on) =>
             run('setDebugMode()', async () => {
+              // The call turns the JavaScript logger on or off before it
+              // asks the device. When the device refuses, the logger goes
+              // back to what it was and the switch stays where it is.
+              const before = logger.getConfig();
               try {
                 await setDebugMode(on);
-              } finally {
-                // The call turns the logger on or off before it reaches the
-                // device, so the switch follows the logger also when the
-                // device refuses.
-                setDebugModeOn(logger.getConfig().enabled);
+              } catch (error) {
+                configureLogger({
+                  enabled: before.enabled,
+                  level: before.level,
+                });
+                throw error;
               }
+              setDebugModeOn(on);
               return { title: `Debug logs ${on ? 'on' : 'off'}` };
             })
           }
