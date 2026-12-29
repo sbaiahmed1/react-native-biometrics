@@ -46,7 +46,7 @@ const { publicKey } = await createKeysWithOptions({
 | `biometricStrength` | Unset | **iOS:** `Strong` binds the key to the biometrics enrolled now, so a later enrollment invalidates it. Unset or `Weak` lets any biometric enrolled later use the key. **Android:** no effect; a protected key always needs Class 3. |
 | `allowDeviceCredentials` | `false` | `true` lets the device passcode unlock the key as well. Android needs API 30 or later, otherwise creation rejects. Such a key is not invalidated by an enrollment change on either platform, and on iOS `biometricStrength` is ignored for it. |
 | `failIfExists` | `false` | `true` rejects with `KEY_ALREADY_EXISTS` in place of replacing the key. |
-| `useStrongBox` | `true` | Android only. `false` skips StrongBox. The device's Keystore then decides where the key is kept, usually the TEE. Use it only for devices where signing fails with `KEY_USER_NOT_AUTHENTICATED` right after a successful prompt. |
+| `useStrongBox` | `true` | Android only. `false` skips StrongBox. The device's Keystore then decides where the key is kept, usually the TEE. Use it in two cases: on devices where signing fails with `KEY_USER_NOT_AUTHENTICATED` right after a successful prompt, and for a key that has to sign with SHA-512, which a StrongBox key cannot do. |
 
 Facts to design around:
 
@@ -175,7 +175,7 @@ The signature proves only that the key signed those bytes. The protocol around i
 - Bind it to the action: include the amount and the recipient, or a hash of the request, so an approval for one thing cannot be spent on another.
 - Send the server the exact string that was signed. Re-serializing JSON on either side changes the bytes.
 - Register the public key over an authenticated session, at a moment when the user has just proven who they are.
-- At enrollment, have the new key sign a challenge before the server stores its public key. That proves the app holds the key it registers, and it shows before the first approval that the user's biometrics can use the key. It costs one prompt.
+- At enrollment, have the new key sign a challenge before the server stores its public key. That proves the app holds the key it registers. For a biometric-only key it also shows, before the first approval, that the user's biometrics can use the key, at the cost of one prompt. It shows less for the other keys: one that allows the device credential can be signed with the passcode, and a prompt-free key signs with no prompt.
 - Before prompting, check in the app that the challenge names the amount and recipient the user was shown. Then the user approves what they saw, not whatever the response contained.
 
 ## When a key stops working
@@ -227,9 +227,9 @@ const result = await sign({
 ```
 
 - The library has no function that returns a private key. Whether the key is hardware-backed depends on the device and the key type, as for a protected key. On iOS only an EC key on a device is in the Secure Enclave. `validateKeyIntegrity()` reports it in `integrityChecks.hardwareBacked`.
-- It proves the device, not the person. Anyone holding the unlocked phone can use it.
+- A signature proves possession of the registered private key, not the person: anyone holding the unlocked phone can use it. The server cannot check from the signature that the key is in this device's hardware, because the library has no key attestation.
 - `sign()` on a protected key never prompts. It resolves `KEY_REQUIRES_AUTHENTICATION`.
-- `algorithm` must match the key type, or the result is `INVALID_ALGORITHM`. SHA-512 on a StrongBox key gives `UNSUPPORTED_ALGORITHM`.
+- `algorithm` must match the key type, or the result is `INVALID_ALGORITHM`. SHA-512 on a StrongBox key gives `UNSUPPORTED_ALGORITHM`. To sign with SHA-512 on every Android device, create the key with `useStrongBox: false`.
 - On iOS the key works only while the device is unlocked, so signing from a background task on a locked phone fails.
 - `biometricStrength` and `allowDeviceCredentials` are ignored for these keys.
 
