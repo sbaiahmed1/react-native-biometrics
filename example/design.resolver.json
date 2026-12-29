@@ -1,0 +1,933 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
+  "name": "React Native Biometrics example",
+  "version": "2025.10",
+  "description": "The example app of @sbaiahmed1/react-native-biometrics. The semantic tokens sit in the base set, the ladders in each theme.",
+  "sets": {
+    "base": {
+      "description": "Semantic colours, type, space, radius and motion",
+      "sources": [
+        {
+          "color": {
+            "$type": "color",
+            "$description": "Semantic colours, each an alias of a ladder step",
+            "ground": {
+              "$value": "{ladder.neutral.1}",
+              "$extensions": {
+                "banger": {
+                  "role": "ground"
+                }
+              }
+            },
+            "surface": {
+              "1": {
+                "$value": "{ladder.neutral.2}",
+                "$extensions": {
+                  "banger": {
+                    "role": "ground"
+                  }
+                }
+              },
+              "2": {
+                "$value": "{ladder.neutral.3}",
+                "$extensions": {
+                  "banger": {
+                    "role": "ground"
+                  }
+                }
+              }
+            },
+            "ink": {
+              "$root": {
+                "$value": "{ladder.neutral.12}",
+                "$extensions": {
+                  "banger": {
+                    "role": "text",
+                    "on": ["color.ground", "color.surface.1", "color.surface.2"]
+                  }
+                }
+              },
+              "2": {
+                "$value": "{ladder.neutral.11}",
+                "$extensions": {
+                  "banger": {
+                    "role": "text",
+                    "on": ["color.ground", "color.surface.1", "color.surface.2"]
+                  }
+                }
+              }
+            },
+            "line": {
+              "$root": {
+                "$value": "{ladder.neutral.6}",
+                "$description": "A hairline between rows. Decoration only, so it is held to no contrast."
+              },
+              "strong": {
+                "$value": "{ladder.neutral.8}",
+                "$description": "The edge that identifies a control, such as the border of a field.",
+                "$extensions": {
+                  "banger": {
+                    "role": "border",
+                    "on": ["color.ground", "color.surface.1", "color.surface.2"]
+                  }
+                }
+              }
+            },
+            "accent": {
+              "$root": {
+                "$value": "{ladder.accent.9}",
+                "$description": "The brand colour as a fill, on one object of a screen.",
+                "$extensions": {
+                  "banger": {
+                    "role": "accent"
+                  }
+                }
+              },
+              "deep": {
+                "$value": "{ladder.accent.10}",
+                "$description": "One step darker, for chips and tracks that sit on the accent.",
+                "$extensions": {
+                  "banger": {
+                    "role": "accent"
+                  }
+                }
+              },
+              "soft": {
+                "$value": "{ladder.accent.3}",
+                "$description": "A tint for small highlights.",
+                "$extensions": {
+                  "banger": {
+                    "role": "accent"
+                  }
+                }
+              },
+              "ink": {
+                "$value": "{ladder.accent.11}",
+                "$description": "The accent as text, an icon or a thin line on a ground.",
+                "$extensions": {
+                  "banger": {
+                    "role": "text",
+                    "on": ["color.ground", "color.surface.1", "color.surface.2"]
+                  }
+                }
+              }
+            },
+            "on-accent": {
+              "$value": "{ladder.accent.contrast}",
+              "$extensions": {
+                "banger": {
+                  "role": "text",
+                  "on": ["color.accent"]
+                }
+              }
+            },
+            "tint": {
+              "$description": "Pale fills for stickers and covers. Never text.",
+              "1": {
+                "$value": "{ladder.tint.1}"
+              },
+              "2": {
+                "$value": "{ladder.tint.2}"
+              },
+              "3": {
+                "$value": "{ladder.tint.3}"
+              },
+              "4": {
+                "$value": "{ladder.tint.4}"
+              },
+              "5": {
+                "$value": "{ladder.tint.5}"
+              }
+            },
+            "on-ink": {
+              "$root": {
+                "$value": "{ladder.neutral.1}",
+                "$description": "Text on an ink pill and on the result console.",
+                "$extensions": {
+                  "banger": {
+                    "role": "text",
+                    "on": ["color.ink"]
+                  }
+                }
+              },
+              "2": {
+                "$value": "{ladder.neutral.6}",
+                "$description": "Secondary text on the result console.",
+                "$extensions": {
+                  "banger": {
+                    "role": "text",
+                    "on": ["color.ink"]
+                  }
+                }
+              },
+              "danger": {
+                "$value": "{ladder.danger.inverse}",
+                "$description": "A failed call, on the result console.",
+                "$extensions": {
+                  "banger": {
+                    "role": "text",
+                    "on": ["color.ink"]
+                  }
+                }
+              }
+            },
+            "danger": {
+              "$value": "{ladder.danger.text}",
+              "$description": "A failed check or a destructive action, as text on a ground.",
+              "$extensions": {
+                "banger": {
+                  "role": "text",
+                  "on": ["color.ground", "color.surface.1", "color.surface.2"]
+                }
+              }
+            },
+            "on-accent-deep": {
+              "$value": "{ladder.accent.on-deep}",
+              "$description": "Text on a chip that sits on the accent.",
+              "$extensions": {
+                "banger": {
+                  "role": "text",
+                  "on": ["color.accent.deep"]
+                }
+              }
+            },
+            "sticker": {
+              "$value": "{ladder.fixed.paper}",
+              "$description": "The white border of a key tag. The same in both themes."
+            },
+            "shadow": {
+              "$value": "{ladder.fixed.shadow}",
+              "$description": "The shadow under a thing that floats: a key tag, the result console. Always at a low opacity."
+            }
+          },
+          "font": {
+            "$type": "fontFamily",
+            "display": {
+              "$value": ["system-ui", "sans-serif"],
+              "$description": "The display face. Name the product's own face here and record its licence."
+            },
+            "text": {
+              "$value": ["system-ui", "sans-serif"],
+              "$description": "The reading face. Name the product's own face here and record its licence."
+            },
+            "mono": {
+              "$value": ["ui-monospace", "monospace"],
+              "$description": "The face for code. Name the product's own face here and record its licence."
+            }
+          },
+          "size": {
+            "$type": "dimension",
+            "type": {
+              "small": {
+                "$value": {
+                  "value": 13,
+                  "unit": "px"
+                }
+              },
+              "body": {
+                "$value": {
+                  "value": 15,
+                  "unit": "px"
+                }
+              },
+              "lead": {
+                "$value": {
+                  "value": 17,
+                  "unit": "px"
+                }
+              },
+              "display": {
+                "1": {
+                  "$value": {
+                    "value": 48,
+                    "unit": "px"
+                  }
+                },
+                "2": {
+                  "$value": {
+                    "value": 64,
+                    "unit": "px"
+                  }
+                },
+                "3": {
+                  "$value": {
+                    "value": 88,
+                    "unit": "px"
+                  }
+                },
+                "4": {
+                  "$value": {
+                    "value": 126,
+                    "unit": "px"
+                  }
+                }
+              }
+            },
+            "space": {
+              "xs": {
+                "$value": {
+                  "value": 4,
+                  "unit": "px"
+                }
+              },
+              "sm": {
+                "$value": {
+                  "value": 8,
+                  "unit": "px"
+                }
+              },
+              "md": {
+                "$value": {
+                  "value": 12,
+                  "unit": "px"
+                }
+              },
+              "lg": {
+                "$value": {
+                  "value": 16,
+                  "unit": "px"
+                }
+              },
+              "xl": {
+                "$value": {
+                  "value": 24,
+                  "unit": "px"
+                }
+              },
+              "2xl": {
+                "$value": {
+                  "value": 32,
+                  "unit": "px"
+                }
+              },
+              "page": {
+                "$value": {
+                  "value": 75.59,
+                  "unit": "px"
+                },
+                "$description": "The page margin. Print reads the length below.",
+                "$extensions": {
+                  "banger": {
+                    "print": {
+                      "value": 20,
+                      "unit": "mm"
+                    }
+                  }
+                }
+              }
+            },
+            "radius": {
+              "pill": {
+                "$value": {
+                  "value": 999,
+                  "unit": "px"
+                }
+              },
+              "hero": {
+                "$value": {
+                  "value": 40,
+                  "unit": "px"
+                }
+              },
+              "tile": {
+                "$value": {
+                  "value": 28,
+                  "unit": "px"
+                }
+              },
+              "row": {
+                "$value": {
+                  "value": 24,
+                  "unit": "px"
+                }
+              },
+              "small": {
+                "$value": {
+                  "value": 20,
+                  "unit": "px"
+                }
+              }
+            }
+          },
+          "motion": {
+            "duration": {
+              "$type": "duration",
+              "press": {
+                "$value": {
+                  "value": 80,
+                  "unit": "ms"
+                }
+              },
+              "settle": {
+                "$value": {
+                  "value": 350,
+                  "unit": "ms"
+                }
+              },
+              "move": {
+                "$value": {
+                  "value": 600,
+                  "unit": "ms"
+                }
+              }
+            },
+            "easing": {
+              "$type": "cubicBezier",
+              "out": {
+                "$value": [0.22, 1, 0.36, 1]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "modifiers": {
+    "theme": {
+      "description": "Colour theme",
+      "contexts": {
+        "light": [
+          {
+            "ladder": {
+              "$type": "color",
+              "neutral": {
+                "$description": "1 ground, 2 and 3 surfaces, 4 hover, 5 pressed, 6 hairline, 7 line, 8 the edge of a control, 9 and 10 solids, 11 secondary ink, 12 ink",
+                "1": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [1, 1, 1],
+                    "hex": "#ffffff"
+                  }
+                },
+                "2": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.95294, 0.95294, 0.96078],
+                    "hex": "#f3f3f5"
+                  }
+                },
+                "3": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.89412, 0.89412, 0.9098],
+                    "hex": "#e4e4e8"
+                  }
+                },
+                "4": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.85882, 0.86275, 0.87843],
+                    "hex": "#dbdce0"
+                  }
+                },
+                "5": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.82353, 0.83137, 0.85098],
+                    "hex": "#d2d4d9"
+                  }
+                },
+                "6": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.78824, 0.79216, 0.81176],
+                    "hex": "#c9cacf"
+                  }
+                },
+                "7": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.7098, 0.71765, 0.74118],
+                    "hex": "#b5b7bd"
+                  }
+                },
+                "8": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.50196, 0.5098, 0.53725],
+                    "hex": "#808289"
+                  }
+                },
+                "9": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.42353, 0.43137, 0.45882],
+                    "hex": "#6c6e75"
+                  }
+                },
+                "10": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.38824, 0.4, 0.42745],
+                    "hex": "#63666d"
+                  }
+                },
+                "11": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.36078, 0.37255, 0.4],
+                    "hex": "#5c5f66"
+                  }
+                },
+                "12": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.07059, 0.07451, 0.08627],
+                    "hex": "#121316"
+                  }
+                }
+              },
+              "accent": {
+                "$description": "The same jobs in the accent's hue. 9 is the accent, 10 one step darker, contrast is the text colour on 9",
+                "1": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.96863, 0.98039, 1],
+                    "hex": "#f7faff"
+                  }
+                },
+                "2": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.92157, 0.95686, 1],
+                    "hex": "#ebf4ff"
+                  }
+                },
+                "3": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.80392, 0.87451, 0.99216],
+                    "hex": "#cddffd"
+                  }
+                },
+                "4": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.73725, 0.83922, 1],
+                    "hex": "#bcd6ff"
+                  }
+                },
+                "5": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.67059, 0.8, 1],
+                    "hex": "#abccff"
+                  }
+                },
+                "6": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.59608, 0.74902, 1],
+                    "hex": "#98bfff"
+                  }
+                },
+                "7": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.51373, 0.69804, 0.99608],
+                    "hex": "#83b2fe"
+                  }
+                },
+                "8": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.28627, 0.50588, 0.87059],
+                    "hex": "#4981de"
+                  }
+                },
+                "9": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.20784, 0.47059, 0.89804],
+                    "hex": "#3578e5"
+                  }
+                },
+                "10": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.13725, 0.38824, 0.78824],
+                    "hex": "#2363c9"
+                  }
+                },
+                "11": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.08235, 0.34902, 0.76863],
+                    "hex": "#1559c4"
+                  }
+                },
+                "12": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.02745, 0.07059, 0.15294],
+                    "hex": "#071227"
+                  }
+                },
+                "contrast": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.05882, 0.06275, 0.07451],
+                    "hex": "#0f1013"
+                  }
+                },
+                "on-deep": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [1.0, 1.0, 1.0],
+                    "hex": "#ffffff"
+                  }
+                }
+              },
+              "tint": {
+                "1": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.90588, 0.87451, 1],
+                    "hex": "#e7dfff"
+                  }
+                },
+                "2": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [1, 0.84706, 0.87059],
+                    "hex": "#ffd8de"
+                  }
+                },
+                "3": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.96863, 0.88627, 0.75294],
+                    "hex": "#f7e2c0"
+                  }
+                },
+                "4": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.80392, 0.93725, 0.83137],
+                    "hex": "#cdefd4"
+                  }
+                },
+                "5": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.76078, 0.92941, 0.99608],
+                    "hex": "#c2edfe"
+                  }
+                }
+              },
+              "danger": {
+                "$description": "text is the failure colour on a ground, inverse the same on the ink bar",
+                "text": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.70588, 0.13725, 0.09412],
+                    "hex": "#b42318"
+                  }
+                },
+                "inverse": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [1.0, 0.56078, 0.52157],
+                    "hex": "#ff8f85"
+                  }
+                }
+              },
+              "fixed": {
+                "$description": "Values that do not change with the theme",
+                "paper": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [1.0, 1.0, 1.0],
+                    "hex": "#ffffff"
+                  }
+                },
+                "shadow": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.05098, 0.0549, 0.06667],
+                    "hex": "#0d0e11"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "dark": [
+          {
+            "ladder": {
+              "$type": "color",
+              "neutral": {
+                "$description": "1 ground, 2 and 3 surfaces, 4 hover, 5 pressed, 6 hairline, 7 line, 8 the edge of a control, 9 and 10 solids, 11 secondary ink, 12 ink",
+                "1": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.05098, 0.0549, 0.06667],
+                    "hex": "#0d0e11"
+                  }
+                },
+                "2": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.1098, 0.11765, 0.13725],
+                    "hex": "#1c1e23"
+                  }
+                },
+                "3": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.15294, 0.16078, 0.18039],
+                    "hex": "#27292e"
+                  }
+                },
+                "4": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.18039, 0.18824, 0.21176],
+                    "hex": "#2e3036"
+                  }
+                },
+                "5": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.20392, 0.21569, 0.23922],
+                    "hex": "#34373d"
+                  }
+                },
+                "6": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.23137, 0.23922, 0.26275],
+                    "hex": "#3b3d43"
+                  }
+                },
+                "7": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.2902, 0.30196, 0.32941],
+                    "hex": "#4a4d54"
+                  }
+                },
+                "8": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.43529, 0.44706, 0.47451],
+                    "hex": "#6f7279"
+                  }
+                },
+                "9": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.4902, 0.50196, 0.53333],
+                    "hex": "#7d8088"
+                  }
+                },
+                "10": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.56078, 0.57255, 0.60392],
+                    "hex": "#8f929a"
+                  }
+                },
+                "11": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.66275, 0.67451, 0.70588],
+                    "hex": "#a9acb4"
+                  }
+                },
+                "12": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.96078, 0.96078, 0.96863],
+                    "hex": "#f5f5f7"
+                  }
+                }
+              },
+              "accent": {
+                "$description": "The same jobs in the accent's hue. 9 is the accent, 10 one step darker, contrast is the text colour on 9",
+                "1": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.0549, 0.07843, 0.11373],
+                    "hex": "#0e141d"
+                  }
+                },
+                "2": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.07451, 0.11373, 0.18039],
+                    "hex": "#131d2e"
+                  }
+                },
+                "3": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.09804, 0.16078, 0.26275],
+                    "hex": "#192943"
+                  }
+                },
+                "4": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.11373, 0.19608, 0.33333],
+                    "hex": "#1d3255"
+                  }
+                },
+                "5": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.13333, 0.23529, 0.40784],
+                    "hex": "#223c68"
+                  }
+                },
+                "6": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.15686, 0.28627, 0.50196],
+                    "hex": "#284980"
+                  }
+                },
+                "7": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.18431, 0.34902, 0.61961],
+                    "hex": "#2f599e"
+                  }
+                },
+                "8": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.21961, 0.43922, 0.79216],
+                    "hex": "#3870ca"
+                  }
+                },
+                "9": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.20784, 0.47059, 0.89804],
+                    "hex": "#3578e5"
+                  }
+                },
+                "10": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.13725, 0.38824, 0.78824],
+                    "hex": "#2363c9"
+                  }
+                },
+                "11": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.45882, 0.68235, 1],
+                    "hex": "#75aeff"
+                  }
+                },
+                "12": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.91765, 0.97255, 1],
+                    "hex": "#eaf8ff"
+                  }
+                },
+                "contrast": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.05882, 0.06275, 0.07451],
+                    "hex": "#0f1013"
+                  }
+                },
+                "on-deep": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [1.0, 1.0, 1.0],
+                    "hex": "#ffffff"
+                  }
+                }
+              },
+              "tint": {
+                "1": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.90588, 0.87451, 1],
+                    "hex": "#e7dfff"
+                  }
+                },
+                "2": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [1, 0.84706, 0.87059],
+                    "hex": "#ffd8de"
+                  }
+                },
+                "3": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.96863, 0.88627, 0.75294],
+                    "hex": "#f7e2c0"
+                  }
+                },
+                "4": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.80392, 0.93725, 0.83137],
+                    "hex": "#cdefd4"
+                  }
+                },
+                "5": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.76078, 0.92941, 0.99608],
+                    "hex": "#c2edfe"
+                  }
+                }
+              },
+              "danger": {
+                "$description": "text is the failure colour on a ground, inverse the same on the ink bar",
+                "text": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [1.0, 0.56078, 0.52157],
+                    "hex": "#ff8f85"
+                  }
+                },
+                "inverse": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.70588, 0.13725, 0.09412],
+                    "hex": "#b42318"
+                  }
+                }
+              },
+              "fixed": {
+                "$description": "Values that do not change with the theme",
+                "paper": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [1.0, 1.0, 1.0],
+                    "hex": "#ffffff"
+                  }
+                },
+                "shadow": {
+                  "$value": {
+                    "colorSpace": "srgb",
+                    "components": [0.05098, 0.0549, 0.06667],
+                    "hex": "#0d0e11"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "default": "light"
+    }
+  },
+  "resolutionOrder": [
+    {
+      "$ref": "#/sets/base"
+    },
+    {
+      "$ref": "#/modifiers/theme"
+    }
+  ]
+}

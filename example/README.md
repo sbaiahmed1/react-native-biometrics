@@ -30,11 +30,16 @@ The library is a TurboModule, so the app runs React Native's new architecture on
 
 ## What's inside
 
-- **AuthExample** — sensor availability, simple prompts, authentication options
-- **ColorExample** — themed prompt UI colors
-- **CombinedBiometricsDemo** — key management, integrity validation, signatures
-- **DebuggingExample** — diagnostics, debug logging, capability detection
-- **BiometricChangeExample** — biometric change detection events (see [BIOMETRIC_CHANGE_DETECTION.md](../BIOMETRIC_CHANGE_DETECTION.md))
+The app follows the system's light or dark appearance and has four sections. Swipe sideways, or tap a title, to move between them. Every action shows its result on the bar at the bottom of the screen: press the bar to read the fields that came back.
+
+- **Authenticate** (`src/screens/AuthScreen.tsx`): sensor availability, the simple prompt, the prompt with a passcode fallback, strong and weak biometrics
+- **Keys** (`src/screens/KeysScreen.tsx`): key aliases, EC256 and RSA2048 key pairs, biometric signing, integrity checks, and signing without a prompt
+- **Changes** (`src/screens/ChangesScreen.tsx`): biometric change detection events (see [BIOMETRIC_CHANGE_DETECTION.md](../BIOMETRIC_CHANGE_DETECTION.md))
+- **Debug** (`src/screens/DebugScreen.tsx`): the self-test, diagnostics, device integrity, logging, and a showreel that plays by itself for screen recordings
+
+## Design
+
+[`DESIGN.md`](./DESIGN.md) describes the look of the app and what it never does. Every color and size comes from [`design.resolver.json`](./design.resolver.json), and `src/tokens.ts` holds the same values for the app. Change a value in the sheet, then export the sheet again. Don't edit `src/tokens.ts` by hand.
 
 ## Testing biometrics
 

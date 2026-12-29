@@ -4,7 +4,7 @@
     "slug": "react-native-biometrics-example",
     "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "sbaiahmed1.reactnativebiometrics.example",
       "supportsTablet": true
@@ -18,7 +18,8 @@
         {
           "faceIDPermission": "This app uses Face ID to demonstrate secure biometric authentication."
         }
-      ]
+      ],
+      "expo-system-ui"
     ]
   }
 }
