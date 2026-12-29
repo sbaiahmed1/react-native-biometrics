@@ -34,9 +34,9 @@ The library is a TurboModule, so the app runs React Native's new architecture on
 | --- | --- | --- | --- |
 | ![The Authenticate section](./screenshots/authenticate.jpg) | ![The Keys section](./screenshots/keys.jpg) | ![The Changes section](./screenshots/changes.jpg) | ![The Debug section](./screenshots/debug.jpg) |
 
-The app follows the system's light or dark appearance and has four sections. Swipe sideways, or tap a title, to move between them. Every action you run in a section shows its result on the bar at the bottom of the screen: press the bar to read the fields that came back. What a section reads by itself when it opens shows in the section, and the showreel shows its results on its own screen.
+The app follows the system's light or dark appearance and has four sections. Swipe sideways, or tap a title, to move between them. The bar at the bottom of the screen shows the latest result: press it to read the fields that came back. It shows the result of every action you run in a section, the first read of the sensor when the app opens, and each biometric change while change detection is on. What the Keys and Debug sections read by themselves shows in the section, and the showreel shows its results on its own screen.
 
-- **Authenticate** (`src/screens/AuthScreen.tsx`): sensor availability, the simple prompt, the prompt with a passcode fallback, strong and weak biometrics
+- **Authenticate** (`src/screens/AuthScreen.tsx`): sensor availability, the simple prompt, the prompt that falls back to the passcode or the screen lock, strong and weak biometrics
 - **Keys** (`src/screens/KeysScreen.tsx`): key aliases, EC256 and RSA2048 key pairs, biometric signing, integrity and validity checks, and signing without a prompt
 - **Changes** (`src/screens/ChangesScreen.tsx`): biometric change detection events (see [BIOMETRIC_CHANGE_DETECTION.md](../BIOMETRIC_CHANGE_DETECTION.md))
 - **Debug** (`src/screens/DebugScreen.tsx`): the self-test, diagnostics, device integrity, logging, and a showreel that plays by itself for screen recordings

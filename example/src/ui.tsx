@@ -292,6 +292,8 @@ export function Choice<T extends string>({
                 { color: selected ? theme.onInk : theme.ink2 },
               ]}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
             >
               {option.label}
             </Text>

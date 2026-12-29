@@ -6,7 +6,7 @@ The repository includes an example app that calls the main functions of the libr
 
 ## Sections
 
-The app has four sections. Swipe sideways, or tap a title, to move between them. Every action you run in a section shows its result on the bar at the bottom of the screen: press the bar to read the fields that came back. What a section reads by itself when it opens shows in the section, and the showreel shows its results on its own screen.
+The app has four sections. Swipe sideways, or tap a title, to move between them. The bar at the bottom of the screen shows the latest result: press it to read the fields that came back. It shows the result of every action you run in a section, the first read of the sensor when the app opens, and each biometric change while change detection is on. What the Keys and Debug sections read by themselves shows in the section, and the showreel shows its results on its own screen.
 
 ### Authenticate
 
@@ -14,7 +14,7 @@ Source: `example/src/screens/AuthScreen.tsx`
 
 - Checks the sensor with `isSensorAvailable()`, for strong or weak biometrics.
 - Shows the simple prompt with `simplePrompt()`.
-- Shows the prompt of `authenticateWithOptions()` in three forms: a passcode fallback, strong biometrics, weak biometrics.
+- Shows the prompt of `authenticateWithOptions()` in three forms: a fallback to the passcode or the screen lock, strong biometrics, weak biometrics.
 
 ### Keys
 
