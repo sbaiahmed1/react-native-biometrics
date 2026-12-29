@@ -6,7 +6,7 @@ The repository includes an example app that calls the main functions of the libr
 
 ## Sections
 
-The app has four sections. Swipe sideways, or tap a title, to move between them. Every library call made from a section shows its result on the bar at the bottom of the screen: press the bar to read the fields that came back. The showreel shows its results on its own screen.
+The app has four sections. Swipe sideways, or tap a title, to move between them. Every action you run in a section shows its result on the bar at the bottom of the screen: press the bar to read the fields that came back. What a section reads by itself when it opens shows in the section, and the showreel shows its results on its own screen.
 
 ### Authenticate
 
@@ -38,7 +38,7 @@ Source: `example/src/screens/DebugScreen.tsx`
 
 - Runs the self-test with `runBiometricTest()`.
 - Reads diagnostics and the device integrity status.
-- Turns native debug logs on and off, and writes one log line for each level.
+- Turns debug mode on and off, and writes one log line for each level.
 
 ## Running the Example App
 
