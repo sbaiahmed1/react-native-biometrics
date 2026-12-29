@@ -189,7 +189,7 @@ export type ApprovalKey = { alias: string; store: EnrollmentStore };
 /** Asks the server for a fresh, single-use challenge. */
 type GetChallenge = () => Promise<string>;
 
-// One operation at a time, for every alias: each call waits for the one before
+// One step on a key at a time, for every alias: each waits for the one before
 // it. An enrollment replaces a key, so an approval that ran across it could
 // sign with a key the server does not have. And two prompts must never be open
 // together: on Android the second can leave the promise of the first pending.
@@ -199,6 +199,24 @@ export function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
   const run = last.then(task);
   last = run.catch(() => undefined);
   return run;
+}
+
+/** How long a request to the server may take. */
+const REQUEST_LIMIT_MS = 20_000;
+
+// Rejects when the server has not answered in time, so a request that hangs
+// holds up neither the queue nor an enrollment. It is for requests only, never
+// for a prompt. The request itself goes on: when a registration is answered
+// late, the 'pending' record makes the next call send the same pair again.
+function within<T>(request: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(Object.assign(new Error('The server did not answer in time'), { code: 'REQUEST_TIMEOUT' })),
+      REQUEST_LIMIT_MS
+    );
+  });
+  return Promise.race([request, late]).finally(() => clearTimeout(timer));
 }
 
 // The enrollment of each alias that waits or runs. A second call for the same
@@ -218,29 +236,38 @@ export function enrollDevice(
 ): Promise<void> {
   let enrollment = enrollments.get(key.alias);
   if (!enrollment) {
-    enrollment = oneAtATime(async () => {
-      // A registration without an answer comes first. The server may hold that
-      // key, so no new key replaces it before the server has answered.
-      const saved = await key.store.read();
-      const pending = saved?.state === 'pending' ? saved : await createAndSign(key, getChallenge);
-      // The server verifies the signature with this key before it stores the
-      // key. When this rejects, no answer arrived: the record and the key stay,
-      // and the next call sends the same pair again.
-      const answer = await register(pending.publicKey, pending.signature);
-      if (answer === 'refused') {
-        // A deletion that fails rejects here. The record then stays 'pending',
-        // so the next call asks the server again and deletes again.
-        await deleteKeys(key.alias);
-        await key.store.write(null);
-        throw new Error('The server refused the key');
-      }
-      await key.store.write({ state: 'stored' });
-    }).finally(() => {
+    enrollment = enroll(key, getChallenge, register).finally(() => {
       enrollments.delete(key.alias);
     });
     enrollments.set(key.alias, enrollment);
   }
   return enrollment;
+}
+
+async function enroll(key: ApprovalKey, getChallenge: GetChallenge, register: Register): Promise<void> {
+  // In the queue: the steps that touch the key or show a prompt. A registration
+  // without an answer comes first. The server may hold that key, so no new key
+  // replaces it before the server has answered.
+  const pending = await oneAtATime(async () => {
+    const saved = await key.store.read();
+    return saved?.state === 'pending' ? saved : createAndSign(key, getChallenge);
+  });
+  // Outside the queue: the request to the server, so that nothing else waits
+  // for the network. The server verifies the signature with this key before it
+  // stores the key. When this rejects, no answer arrived in time: the record
+  // and the key stay, and the next call sends the same pair again.
+  const answer = await within(register(pending.publicKey, pending.signature));
+  // In the queue again: the answer changes the record, and a refusal the key.
+  await oneAtATime(async () => {
+    if (answer === 'refused') {
+      // A deletion that fails rejects here. The record then stays 'pending',
+      // so the next call asks the server again and deletes again.
+      await deleteKeys(key.alias);
+      await key.store.write(null);
+      throw new Error('The server refused the key');
+    }
+    await key.store.write({ state: 'stored' });
+  });
 }
 
 async function createAndSign(key: ApprovalKey, getChallenge: GetChallenge): Promise<Pending> {
@@ -252,7 +279,7 @@ async function createAndSign(key: ApprovalKey, getChallenge: GetChallenge): Prom
   }
   // Asked for only now, so a device that cannot enroll uses no challenge, and
   // before the key is replaced, so a request that fails changes nothing.
-  const challenge = await getChallenge();
+  const challenge = await within(getChallenge());
 
   // The key under the alias is about to be replaced, so the record of the old
   // one goes first. approve() signs only while the record says 'stored'.
@@ -316,7 +343,7 @@ export function approve(
         return { status: 'enroll-again' };
       }
       // Asked for after the wait, so the challenge has not expired in the queue.
-      const challenge = await getChallenge();
+      const challenge = await within(getChallenge());
       // Resolves with success:false on failure, including a cancelled prompt.
       const result = await signWithOptions({
         keyAlias: key.alias,
@@ -350,11 +377,11 @@ export function approve(
 
 On `enroll-again`, make the user sign in with their primary credential before a new key is registered. Otherwise whoever just added a fingerprint gets the approval right back. On `finish-enrollment`, call `enrollDevice`: it sends the saved pair again and makes no new key.
 
-Enrollments and approvals run one after another, for every alias: each call waits for the one before it. So an approval never signs while its key is being replaced, and two prompts are never open together. Put the other prompts of the app in the same queue, with `oneAtATime`. A call of `enrollDevice` while an enrollment of the same alias waits or runs joins that one, so a double tap makes one key and shows one prompt. Each alias has its own record, and each call asks the server for its challenge only when it is about to use it.
+The steps that touch a key or show a prompt run one after another, for every alias: each waits for the one before it. So an approval never signs while its key is being replaced, and two prompts are never open together. Put the other prompts of the app in the same queue, with `oneAtATime`. Requests to the server do not hold that queue up: the registration runs outside it, and every request has 20 seconds to answer. A call of `enrollDevice` while an enrollment of the same alias waits or runs joins that one, so a double tap makes one key and shows one prompt. Each alias has its own record, and each call asks the server for its challenge only when it is about to use it.
 
 The sample keeps one record for each key in the app's own storage. Before the request it saves the public key and the signature as `pending`, and when the server answers `stored` it saves that. `approve` signs only while the record says `stored`: with a `pending` record it returns `finish-enrollment`, and with no record `enroll-again`. So a key that the server refused, or that a failed cleanup left behind, is never used.
 
-When `register` rejects, the server's answer did not arrive, and the server may have stored the key. The key and the `pending` record stay. The next call of `enrollDevice`, in this run or after a restart, sends the same pair again and makes no new key until the server has answered. For that to work the registration has to be idempotent on the server: a pair it has already stored answers `stored`, and does not fail because the challenge was used. A pair that arrives after its challenge expired answers `refused`. The sample then deletes the key and the record, and setup can start again.
+When `register` rejects, or takes longer than those 20 seconds, the server's answer did not arrive, and the server may have stored the key. The key and the `pending` record stay. The next call of `enrollDevice`, in this run or after a restart, sends the same pair again and makes no new key until the server has answered. For that to work the registration has to be idempotent on the server: a pair it has already stored answers `stored`, and does not fail because the challenge was used. A pair that arrives after its challenge expired answers `refused`. The sample then deletes the key and the record, and setup can start again.
 
 The signed challenge at enrollment proves that the app holds the private key it registers. It does not show where the key is kept or what unlocks it, because the library has no key attestation. Accept a key only in a session that the primary credential opened.
 
