@@ -153,15 +153,6 @@ export default function AuthScreen() {
       ? undefined
       : (sensor?.errorCode ?? unread ?? undefined);
 
-  // Reads the sensor when the app opens, without a line on the console.
-  useEffect(() => {
-    isSensorAvailable()
-      .then(setSensor)
-      .catch((error: unknown) =>
-        setUnread(errorCode(error) ?? 'SENSOR_READ_FAILED')
-      );
-  }, []);
-
   const checkSensor = useCallback(
     () =>
       run('isSensorAvailable()', async () => {
@@ -186,6 +177,12 @@ export default function AuthScreen() {
       }),
     [run]
   );
+
+  // Reads the sensor when the app opens. It is the same call as the row
+  // "Check the sensor again", so it reports on the console as well.
+  useEffect(() => {
+    checkSensor();
+  }, [checkSensor]);
 
   const ask = () =>
     run(chosen.api, async () => {
