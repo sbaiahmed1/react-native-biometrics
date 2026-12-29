@@ -145,7 +145,7 @@ Options, result fields and the differences between the platforms are in [referen
 
 ## Recipe: approval that a server verifies
 
-Enroll once, after the server has accepted the user's credential. Creating a key replaces the one under the alias, so creating it before the password is checked lets a failed sign-in destroy a working setup. Then sign a fresh challenge for each approval.
+Enroll once, after the server has accepted the user's credential. Creating a key replaces the one under the alias, so creating it before the password is checked lets a failed sign-in destroy a working setup. Enrollment signs a challenge from the server, and each approval signs a fresh one.
 
 ```ts
 import {
@@ -159,8 +159,10 @@ import { type BiometricFailure, biometricFailure } from './biometricErrors';
 
 const KEY_ALIAS = 'com.acme.wallet.approvals';
 
+/** `challenge` comes from the server and is single-use. */
 export async function enrollDevice(
-  registerPublicKey: (spkiBase64: string) => Promise<void>
+  challenge: string,
+  registerPublicKey: (spkiBase64: string, signature: string) => Promise<void>
 ): Promise<void> {
   const sensor = await isSensorAvailable();
   // Android answers available:true for weak (Class 2) biometrics too, and
@@ -178,7 +180,19 @@ export async function enrollDevice(
   });
 
   try {
-    await registerPublicKey(publicKey); // keep the value: reading it back later can fail on iOS
+    // Prove that this device holds the key: sign the server's challenge.
+    // This shows the biometric prompt once.
+    const proof = await signWithOptions({
+      keyAlias: KEY_ALIAS,
+      data: challenge,
+      promptTitle: 'Confirm setup',
+    });
+    if (!proof.success || !proof.signature) {
+      throw Object.assign(new Error('The new key was not confirmed'), { code: proof.errorCode });
+    }
+    // The server verifies the signature with this key before it stores the key.
+    // Keep the value: reading it back later can fail on iOS.
+    await registerPublicKey(publicKey, proof.signature);
   } catch (error) {
     await deleteKeys(KEY_ALIAS).catch(() => undefined);
     throw error;
@@ -226,7 +240,7 @@ export async function approve(challenge: string, title: string): Promise<Approva
 
 On `enroll-again`, make the user sign in with their primary credential before a new key is registered. Otherwise whoever just added a fingerprint gets the approval right back.
 
-The server cannot see where a public key came from, because the library has no key attestation. Accept a key only in a session that the primary credential opened. To prove that the device holds the key, have it sign a server challenge at enrollment, and verify that signature before you store the key.
+The signed challenge at enrollment proves that the device holds the key. It does not show where the key is kept, because the library has no key attestation. Accept a key only in a session that the primary credential opened.
 
 When several accounts can sign in on one device, put the account in the alias. With one shared alias, the second account's setup replaces the first account's key.
 

@@ -50,7 +50,7 @@ const { publicKey } = await createKeysWithOptions({
 
 Facts to design around:
 
-- **Creation replaces, and replacing destroys.** Without `failIfExists`, the old key under the alias is deleted before the new one is generated. If generation then fails, the app has no key at all. Create a key only after the steps that fail for ordinary reasons have passed, the password check above all. For "create once" flows, check `keyExists()` or pass `failIfExists: true`. Both rest on a lookup: when the lookup itself fails, creation goes ahead and replaces the key.
+- **Creation replaces, and replacing destroys.** Without `failIfExists`, the old key under the alias is deleted before the new one is generated. If generation then fails, the app has no key at all. Create a key only after the steps that fail for ordinary reasons have passed, the password check above all. For "create once" flows, check `keyExists()` or pass `failIfExists: true`. Neither is a guarantee. `keyExists()` answers `false` when its lookup fails, and `failIfExists` rejects with `KEY_ALREADY_EXISTS` only when the library's own lookup finds the key.
 - **Creation is silent.** No prompt appears. Authentication is required when the key is used.
 - **The settings are fixed at creation.** To change the key type, the strength or the fallback, delete and recreate the key, and register the new public key.
 - **`publicKey` is base64 X.509 SubjectPublicKeyInfo DER** on both platforms and for both key types. Send it to the server as it is.
