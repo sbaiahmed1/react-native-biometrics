@@ -37,15 +37,15 @@
 | The system dismissed it (app went to the background) | `SYSTEM_CANCEL` | `SYSTEM_CANCELED` | |
 | The user tapped the fallback button | `USER_FALLBACK` | | |
 | The prompt timed out | | `BIOMETRIC_TIMEOUT` | |
-| Too many failed attempts | `BIOMETRY_LOCKOUT` from `isSensorAvailable`, and from a prompt when the lockout starts while it is open. A prompt asked for during a lockout rejects with `BIOMETRY_NOT_AVAILABLE`. | `BIOMETRIC_LOCKOUT`, `BIOMETRIC_LOCKOUT_PERMANENT` | |
-| Nothing enrolled | `BIOMETRY_NOT_ENROLLED` from `isSensorAvailable`. A prompt rejects with `BIOMETRY_NOT_AVAILABLE`. | `NO_BIOMETRICS_ENROLLED` from `authenticateWithOptions`. Signing reports `SIGNATURE_CREATION_FAILED` when removing the biometrics invalidated the key, and otherwise `BIOMETRIC_NOT_AVAILABLE` from its check before the prompt. `simplePrompt` asks for the device credential instead. | `BiometricErrorNoneEnrolled` |
+| Too many failed attempts | `BIOMETRY_LOCKOUT` from `isSensorAvailable`, and from a prompt when the lockout starts while it is open. A biometric-only prompt (`simplePrompt`, or `authenticateWithOptions` without `allowDeviceCredentials`) that is asked for during a lockout rejects with `BIOMETRY_NOT_AVAILABLE`. A prompt that allows the device credential shows the passcode. | `BIOMETRIC_LOCKOUT`, `BIOMETRIC_LOCKOUT_PERMANENT` | |
+| Nothing enrolled | `BIOMETRY_NOT_ENROLLED` from `isSensorAvailable`. A biometric-only prompt (`simplePrompt`, or `authenticateWithOptions` without `allowDeviceCredentials`) rejects with `BIOMETRY_NOT_AVAILABLE`. A prompt that allows the device credential shows the passcode. | `NO_BIOMETRICS_ENROLLED` from `authenticateWithOptions`. Signing reports `SIGNATURE_CREATION_FAILED` when removing the biometrics invalidated the key, and otherwise `BIOMETRIC_NOT_AVAILABLE` from its check before the prompt. `simplePrompt` asks for the device credential instead. | `BiometricErrorNoneEnrolled` |
 | No sensor, or it cannot be used now | `BIOMETRY_NOT_AVAILABLE`. From a prompt it is the code for every reason the prompt cannot start. | `NO_BIOMETRIC_HARDWARE`, `BIOMETRIC_UNAVAILABLE`; from signing also `BIOMETRIC_NOT_AVAILABLE`, for any failed check before the prompt | `BiometricErrorNoHardware`, `BiometricErrorHwUnavailable`, `BiometricErrorSecurityUpdateRequired`, `BiometricErrorUnsupported`, `BiometricStatusUnknown` |
-| No device passcode or screen lock | `PASSCODE_NOT_SET` from `isSensorAvailable`. A prompt rejects with `BIOMETRY_NOT_AVAILABLE`. | `NO_DEVICE_CREDENTIAL` | read `isDeviceSecure` |
+| No device passcode or screen lock | `PASSCODE_NOT_SET` from `isSensorAvailable`. A prompt rejects with `BIOMETRY_NOT_AVAILABLE`, with or without `allowDeviceCredentials`. | `NO_DEVICE_CREDENTIAL` | read `isDeviceSecure` |
 | No screen to show the prompt on | | `ACTIVITY_ERROR` (`simplePrompt`), `NO_ACTIVITY` (`authenticateWithOptions`), `ACTIVITY_NOT_AVAILABLE` (signing) | |
 | The face or finger did not match | `AUTHENTICATION_FAILED` | none: the prompt stays open for another try | |
 | Anything else | `UNKNOWN_ERROR` | `BIOMETRIC_ERROR`, `PROMPT_ERROR` | |
 
-iOS never sends `TOUCH_ID_NOT_AVAILABLE`, `TOUCH_ID_NOT_ENROLLED` or `TOUCH_ID_LOCKOUT`, although the native source names them. A Touch ID device reports the `BIOMETRY_…` codes of the table, so the helper below has no case for the three.
+iOS does not send `TOUCH_ID_NOT_AVAILABLE`, `TOUCH_ID_NOT_ENROLLED` or `TOUCH_ID_LOCKOUT` today, although the native source names them. A Touch ID device reports the `BIOMETRY_…` codes of the table. The helper below maps the three names as well, so that it stays right if a later version sends them.
 
 The complete list for every function: https://sbaiahmed1.github.io/react-native-biometrics/docs/api/error-codes
 
@@ -86,10 +86,12 @@ export function biometricFailure(errorOrCode: unknown): BiometricFailure {
     case 'USER_FALLBACK': // iOS
       return 'fallback';
     case 'BIOMETRY_LOCKOUT': // iOS
+    case 'TOUCH_ID_LOCKOUT': // iOS names the three TOUCH_ID codes but does not send them today
     case 'BIOMETRIC_LOCKOUT': // Android
     case 'BIOMETRIC_LOCKOUT_PERMANENT':
       return 'lockout';
     case 'BIOMETRY_NOT_ENROLLED': // iOS
+    case 'TOUCH_ID_NOT_ENROLLED':
     case 'NO_BIOMETRICS_ENROLLED': // Android prompts
     case 'BiometricErrorNoneEnrolled': // Android isSensorAvailable
       return 'not-enrolled';
@@ -97,6 +99,7 @@ export function biometricFailure(errorOrCode: unknown): BiometricFailure {
     case 'NO_DEVICE_CREDENTIAL': // Android
       return 'no-passcode';
     case 'BIOMETRY_NOT_AVAILABLE': // iOS
+    case 'TOUCH_ID_NOT_AVAILABLE':
     case 'NO_BIOMETRIC_HARDWARE': // Android prompts
     case 'BIOMETRIC_UNAVAILABLE':
     case 'BIOMETRIC_NOT_AVAILABLE': // Android signing: any reason, also nothing enrolled
