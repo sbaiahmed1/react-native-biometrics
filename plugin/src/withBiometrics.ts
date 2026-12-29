@@ -18,8 +18,9 @@ const BIOMETRIC_PERMISSIONS = [
 type Options = {
   /**
    * The iOS `NSFaceIDUsageDescription` message shown when the app first uses
-   * Face ID. Pass `false` to skip adding it (e.g. when you manage it yourself
-   * via `ios.infoPlist`). Defaults to a generic message.
+   * Face ID. Pass `false` to leave `Info.plist` untouched. When the option is
+   * omitted, the plugin keeps a value that is already there (e.g. from
+   * `ios.infoPlist`) and adds a generic message only when there is none.
    */
   faceIDPermission?: string | false;
 };
