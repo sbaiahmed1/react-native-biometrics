@@ -192,18 +192,29 @@ export function Fact({
   label,
   value,
   code,
+  field,
   danger,
 }: {
   label: string;
   value: string;
   /** Sets the value in monospace, for an alias or a version. */
   code?: boolean;
+  /** Sets the label in monospace, for the name of a field of a result. */
+  field?: boolean;
   danger?: boolean;
 }) {
   const theme = useTheme();
   return (
     <View style={styles.fact}>
-      <Text style={[styles.factLabel, { color: theme.ink2 }]}>{label}</Text>
+      <Text
+        style={[
+          styles.factLabel,
+          field && styles.factCode,
+          { color: theme.ink2 },
+        ]}
+      >
+        {label}
+      </Text>
       <Text
         style={[
           styles.factValue,
