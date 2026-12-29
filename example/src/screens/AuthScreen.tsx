@@ -238,7 +238,7 @@ export default function AuthScreen() {
                   answer.fallbackUsed ? ', after a fallback.' : '.',
                 ]
               : rejected === 'cancelled'
-                ? [{ fact: 'Cancelled.' }, ' Nobody was checked.']
+                ? [{ fact: 'Cancelled.' }]
                 : rejected === 'failed'
                   ? [{ fact: 'The prompt could not finish.', danger: true }]
                   : [{ fact: 'Not authenticated.', danger: true }]

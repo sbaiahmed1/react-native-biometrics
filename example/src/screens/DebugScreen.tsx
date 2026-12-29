@@ -264,10 +264,10 @@ export default function DebugScreen({
 
       <Group
         title="Logging"
-        note="The library’s JavaScript logs go to the Metro terminal. The native debug logs go to Logcat on Android and to the Xcode console on iOS. Colours show where ANSI codes are supported."
+        note="Debug mode turns on both kinds of log. The library’s JavaScript logs go to the Metro terminal. Its native logs go to Logcat on Android and to the Xcode console on iOS. Colours show where ANSI codes are supported."
       >
         <SwitchRow
-          title="Native debug logs"
+          title="Debug mode"
           api="setDebugMode()"
           value={debugMode}
           onValueChange={(on) =>
@@ -286,7 +286,7 @@ export default function DebugScreen({
                 throw error;
               }
               setDebugModeOn(on);
-              return { title: `Debug logs ${on ? 'on' : 'off'}` };
+              return { title: `Debug mode ${on ? 'on' : 'off'}` };
             })
           }
         />
@@ -315,7 +315,7 @@ export default function DebugScreen({
                 return {
                   ok: false,
                   title: 'Logs are off',
-                  data: { hint: 'Turn on native debug logs first' },
+                  data: { hint: 'Turn on debug mode first' },
                 };
               }
               logger.debug('Debug message, in grey', 'Example');

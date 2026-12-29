@@ -63,6 +63,21 @@ type CardKey = {
 const keyName = (key: CardKey) =>
   key.algorithm ? `${key.algorithm.toUpperCase()}${key.keySize ?? ''}` : 'Key';
 
+/**
+ * Whether a key exists under an alias: true, false, or undefined when it
+ * could not be read. keyExists() answers no for a key that can't be read,
+ * so getKeyAttributes() is asked too: it says when a read failed.
+ */
+const scanAlias = async (item: string) => {
+  const [exists, read] = await Promise.all([
+    keyExists(item).catch(() => undefined),
+    getKeyAttributes(item).catch(() => undefined),
+  ]);
+  if (exists || read?.exists) return true;
+  if (exists === undefined || !read || read.error) return undefined;
+  return false;
+};
+
 const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
 
@@ -162,15 +177,7 @@ export default function KeysScreen({
         BIOMETRIC_KEY,
       ]),
     ].filter((item): item is string => Boolean(item));
-    // An alias that can't be read is not an alias without a key.
-    const found = await Promise.all(
-      candidates.map((item) =>
-        keyExists(item).then(
-          (exists) => exists,
-          () => undefined
-        )
-      )
-    );
+    const found = await Promise.all(candidates.map(scanAlias));
     if (scan !== scans.current) return;
     setAliases(candidates.filter((_, index) => found[index] === true));
     setUnread(found.filter((exists) => exists === undefined).length);
@@ -212,14 +219,15 @@ export default function KeysScreen({
       // The default alias is read when the app opens. Until then there is
       // no alias to create a key under.
       if (!alias) return { ok: false, title: 'The alias is not read yet' };
-      // Creating replaces the key under the alias. When that key could not
-      // be read, it is read again first, and nothing is created.
-      if (cardKey.alias === alias && cardKey.state === 'unknown') {
+      // Creating replaces the key under the alias. So the card has to be
+      // read for this alias first. When it is not, or when the key could
+      // not be read, the key is read again and nothing is created.
+      if (cardKey.alias !== alias || cardKey.state === 'unknown') {
         await readCard(alias);
         return {
           ok: false,
           title: 'Read the key first',
-          data: { hint: 'The key under this alias could not be read' },
+          data: { hint: 'The key under this alias was not read yet' },
         };
       }
       const result = await createKeys(alias, keyType);
@@ -349,7 +357,12 @@ export default function KeysScreen({
               const result = await validateKeyIntegrity(alias);
               return {
                 ok: result.valid,
-                title: result.valid ? 'Key is intact' : 'Key failed the check',
+                // A missing key has not failed a check.
+                title: result.valid
+                  ? 'Key is intact'
+                  : result.keyExists
+                    ? 'Key failed the check'
+                    : 'No key with this alias',
                 data: result,
               };
             })
@@ -390,7 +403,13 @@ export default function KeysScreen({
           }
         />
         <Row
-          title={present ? 'Replace the key pair' : 'Create a key pair'}
+          title={
+            !read
+              ? 'Reading the key'
+              : present
+                ? 'Replace the key pair'
+                : 'Create a key pair'
+          }
           api="createKeys()"
           onPress={create}
         />
@@ -417,11 +436,15 @@ export default function KeysScreen({
               await refresh(alias, true);
               return {
                 ok: result.success && existed !== false,
+                // When the key could not be read before, the row can't say
+                // whether one was deleted, only what is true now.
                 title: !result.success
                   ? 'Nothing deleted'
                   : existed === false
                     ? 'No key to delete'
-                    : 'Key pair deleted',
+                    : existed === undefined
+                      ? 'No key is left under this alias'
+                      : 'Key pair deleted',
                 data: result,
               };
             })

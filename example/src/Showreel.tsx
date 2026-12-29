@@ -221,9 +221,16 @@ export default function Showreel({ onDone }: { onDone: () => void }) {
       live = false;
       timers.forEach(clearTimeout);
       // The key of this run goes with it, also when the run is left while
-      // the key is still being made. A key that this run did not make,
-      // because the making was refused, is never deleted.
-      take.creating?.then(() => deleteKeys(take.key)).catch(() => undefined);
+      // the key is still being made, and when the making failed after the
+      // key was stored. Only KEY_ALREADY_EXISTS means the key under the
+      // alias is not this run's, and then it is left alone.
+      take.creating
+        ?.then(
+          () => true,
+          (error: unknown) => codeOf(error) !== 'KEY_ALREADY_EXISTS'
+        )
+        .then((mine) => (mine ? deleteKeys(take.key) : undefined))
+        .catch(() => undefined);
     };
   }, [onDone, steps, take]);
 
