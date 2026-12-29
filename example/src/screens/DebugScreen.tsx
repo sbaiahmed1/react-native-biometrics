@@ -61,6 +61,13 @@ export default function DebugScreen({
       .catch(() => undefined);
   }, []);
 
+  // The library keeps its debug mode on the device from one launch to the
+  // next, and the switch below starts off. Turning the mode off here makes
+  // the two agree.
+  useEffect(() => {
+    setDebugMode(false).catch(() => undefined);
+  }, []);
+
   const passed = test ? CHECKS.filter(([key]) => test.results[key]).length : 0;
   // A check can say no without being an error, so the count decides.
   const allPassed = passed === CHECKS.length;
@@ -169,7 +176,9 @@ export default function DebugScreen({
                 const info = await getDiagnosticInfo();
                 setDiagnostics(info);
                 return {
-                  ok: !info.lastError,
+                  // lastError tells about the device, such as a missing
+                  // passcode. It does not mean that this read failed.
+                  ok: true,
                   title: 'Diagnostics read',
                   data: info,
                 };
@@ -231,8 +240,14 @@ export default function DebugScreen({
           value={debugMode}
           onValueChange={(on) =>
             run('setDebugMode()', async () => {
-              await setDebugMode(on);
-              setDebugModeOn(on);
+              try {
+                await setDebugMode(on);
+              } finally {
+                // The call turns the logger on or off before it reaches the
+                // device, so the switch follows the logger also when the
+                // device refuses.
+                setDebugModeOn(logger.getConfig().enabled);
+              }
               return { title: `Debug logs ${on ? 'on' : 'off'}` };
             })
           }
@@ -250,7 +265,7 @@ export default function DebugScreen({
             run('logger.debug(), info(), warn(), error()', async () => {
               // setDebugMode(false) turns the logger off, and then these
               // four calls write nothing.
-              if (!debugMode) {
+              if (!logger.getConfig().enabled) {
                 return {
                   ok: false,
                   title: 'Logs are off',

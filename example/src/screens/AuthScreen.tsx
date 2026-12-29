@@ -122,6 +122,8 @@ export default function AuthScreen() {
   const [sensor, setSensor] = useState<BiometricSensorInfo | null>(null);
   const [prompt, setPrompt] = useState<Prompt>('simple');
   const [answer, setAnswer] = useState<BiometricAuthResult | null>(null);
+  // The code of a first read of the sensor that failed.
+  const [unread, setUnread] = useState<string | null>(null);
   // The prompt that gave the answer, since the choice can change after it.
   const [answered, setAnswered] = useState<Prompt>('simple');
 
@@ -142,13 +144,15 @@ export default function AuthScreen() {
       : answer.errorCode
     : sensor?.available
       ? undefined
-      : sensor?.errorCode;
+      : (sensor?.errorCode ?? unread ?? undefined);
 
   // Reads the sensor when the app opens, without a line on the console.
   useEffect(() => {
     isSensorAvailable()
       .then(setSensor)
-      .catch(() => undefined);
+      .catch((error: unknown) =>
+        setUnread(errorCode(error) ?? 'SENSOR_READ_FAILED')
+      );
   }, []);
 
   const checkSensor = useCallback(
@@ -156,6 +160,7 @@ export default function AuthScreen() {
       run('isSensorAvailable()', async () => {
         const info = await isSensorAvailable();
         setSensor(info);
+        setUnread(null);
         setAnswer(null);
         return {
           ok: info.available,
@@ -221,6 +226,10 @@ export default function AuthScreen() {
                 ]
               : [{ fact: 'Biometrics are unavailable.', danger: true }]
           }
+        />
+      ) : unread ? (
+        <Sentence
+          parts={[{ fact: 'The sensor could not be read.', danger: true }]}
         />
       ) : (
         <Sentence parts={['Reading the sensor.']} />

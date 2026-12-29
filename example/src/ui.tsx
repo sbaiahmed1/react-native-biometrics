@@ -19,7 +19,16 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useResults } from './results';
-import { display, mono, motion, radius, space, type, useTheme } from './theme';
+import {
+  display,
+  mono,
+  motion,
+  radius,
+  space,
+  type,
+  useReducedMotion,
+  useTheme,
+} from './theme';
 
 /** The room the closed result console takes at the bottom of a section. */
 const CONSOLE_ROOM = 132;
@@ -345,6 +354,7 @@ export function Pill({
   disabled?: boolean;
 }) {
   const theme = useTheme();
+  const reduced = useReducedMotion();
   const scale = useRef(new Animated.Value(1)).current;
   const fill = on === 'accent' ? theme.ground : theme.ink;
   const label = on === 'accent' ? theme.ink : theme.onInk;
@@ -355,22 +365,26 @@ export function Pill({
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ busy: running, disabled }}
-      onPressIn={() =>
+      // With reduced motion the press dims the pill and does not move it.
+      style={({ pressed }) => (reduced && pressed ? styles.pressed : null)}
+      onPressIn={() => {
+        if (reduced) return;
         Animated.timing(scale, {
           toValue: 0.96,
           duration: motion.press,
           useNativeDriver: true,
-        }).start()
-      }
-      onPressOut={() =>
+        }).start();
+      }}
+      onPressOut={() => {
+        if (reduced) return;
         Animated.spring(scale, {
           toValue: 1,
           stiffness: 260,
           damping: 18,
           mass: 1,
           useNativeDriver: true,
-        }).start()
-      }
+        }).start();
+      }}
     >
       <Animated.View
         style={[
@@ -509,6 +523,7 @@ const styles = StyleSheet.create({
     gap: space.md,
   },
   dimmed: { opacity: 0.4 },
+  pressed: { opacity: 0.8 },
   rowText: { flex: 1 },
   rowTitle: { fontSize: type.lead, fontWeight: '600' },
   api: { fontFamily: mono, fontSize: type.small, marginTop: 3 },
