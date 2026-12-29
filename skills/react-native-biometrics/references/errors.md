@@ -78,8 +78,9 @@ export function biometricFailure(errorOrCode: unknown): BiometricFailure {
     case 'SYSTEM_CANCEL':
     case 'USER_CANCELED': // Android
     case 'SYSTEM_CANCELED':
-    case 'BIOMETRIC_TIMEOUT':
       return 'cancelled';
+    case 'BIOMETRIC_TIMEOUT': // Android: the prompt closed by itself after a while
+      return 'failed';
     case 'USER_FALLBACK': // iOS
       return 'fallback';
     case 'BIOMETRY_LOCKOUT': // iOS
@@ -122,7 +123,7 @@ export function biometricFailure(errorOrCode: unknown): BiometricFailure {
 | `no-passcode` | Explain that the device needs a screen lock before biometrics can be used. |
 | `unavailable` | Hide the biometric option. On iOS this is also what a user sees after declining the Face ID permission; `Linking.openSettings()` takes them to the switch. From an iOS prompt it can also mean nothing enrolled or a lockout, and from Android signing it can mean nothing enrolled. Call `isSensorAvailable()` for the reason. On Android that call does not explain every signing failure: with only weak biometrics set up it answers `available: true` with `biometricStrength: 'weak'`, and those cannot unlock a key. A key created with `allowDeviceCredentials: true` can still sign there with the device credential, as long as `disableDeviceFallback` is not set for that signature. |
 | `not-linked` | A build problem, not a user problem. Log it loudly in development. |
-| `failed` | A neutral "could not confirm, try again". |
+| `failed` | A neutral "could not confirm, try again". This is also where an Android prompt that timed out arrives: nobody chose to stop, so say that it can be tried again. |
 
 `error.message` and `result.error` hold the native message, in English or the system language. Log them; don't parse them and don't show them to users.
 
