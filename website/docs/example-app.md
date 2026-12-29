@@ -2,46 +2,43 @@
 title: Example App
 ---
 
-The library includes a comprehensive example app demonstrating all features and capabilities. The example app contains several demo components:
+The repository includes an example app that calls every function of the library on a real device and shows what each call returns.
 
-## Available Demo Components
+## Sections
 
-### AuthExample
+The app has four sections. Swipe sideways, or tap a title, to move between them. Every action shows its result on the bar at the bottom of the screen: press the bar to read the fields that came back.
 
-Demonstrates basic authentication flows:
+### Authenticate
 
-- Simple biometric prompts
-- Enhanced authentication with custom options
-- Error handling and fallback scenarios
+Source: `example/src/screens/AuthScreen.tsx`
 
-### ColorExample
+- Checks the sensor with `isSensorAvailable()`, for strong or weak biometrics.
+- Shows the simple prompt with `simplePrompt()`.
+- Shows the prompt of `authenticateWithOptions()` in three forms: a passcode fallback, strong biometrics, weak biometrics.
 
-Shows UI customization capabilities:
+### Keys
 
-- Custom prompt styling
-- Theme integration
-- Visual feedback examples
+Source: `example/src/screens/KeysScreen.tsx`
 
-### CombinedBiometricsDemo
+- Creates, replaces, lists and deletes EC256 and RSA2048 key pairs under an alias.
+- Signs a payload after a biometric check and validates the signature.
+- Checks key integrity and reads key attributes.
+- Creates a key with `requireAuthentication: false` and signs with `sign()` without a prompt.
 
-Comprehensive demonstration of key management and security features:
+### Changes
 
-- **Key Management**: Create, delete, and list biometric keys with custom aliases
-- **Integrity Validation**: Comprehensive key integrity checks and validation
-- **Signature Operations**: Generate and verify cryptographic signatures
-- **Security Testing**: Automated test suite for all security features
-- **Real-time Results**: Live display of test results and security status
+Source: `example/src/screens/ChangesScreen.tsx`
 
-This component combines the functionality of key management and integrity testing into a single, unified interface, making it easy to test and understand all security features.
+- Starts and stops biometric change detection.
+- Lists the events that arrive. See [Biometric Change Detection](./guides/biometric-change-detection.md).
 
-### DebuggingExample
+### Debug
 
-Debugging and diagnostic utilities:
+Source: `example/src/screens/DebugScreen.tsx`
 
-- Device capability detection
-- Comprehensive diagnostic information
-- Debug logging controls
-- Test result analysis
+- Runs the self-test with `runBiometricTest()`.
+- Reads diagnostics and the device integrity status.
+- Turns native debug logs on and off, and writes one log line for each level.
 
 ## Running the Example App
 
