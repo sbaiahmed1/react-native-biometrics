@@ -50,25 +50,42 @@ export function Mark({
   scanning?: boolean;
 }) {
   const reduced = useReducedMotion();
-  const sweep = useRef(new Animated.Value(0)).current;
+  const sweep = useRef(new Animated.Value(1)).current;
+  const shown = useRef(false);
 
   useEffect(() => {
     if (reduced) {
       sweep.setValue(1);
       return;
     }
-    sweep.setValue(0);
     const once = Animated.timing(sweep, {
       toValue: 1,
       duration: SWEEP,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
     });
-    const run = scanning
-      ? Animated.loop(Animated.sequence([once, Animated.delay(REST)]))
-      : once;
-    run.start();
-    return () => run.stop();
+    if (scanning) {
+      shown.current = true;
+      sweep.setValue(0);
+      const loop = Animated.loop(
+        Animated.sequence([once, Animated.delay(REST)])
+      );
+      loop.start();
+      // When the scan ends, the mark is whole and still.
+      return () => {
+        loop.stop();
+        sweep.setValue(1);
+      };
+    }
+    if (shown.current) return;
+    // The first time the mark shows, it draws once.
+    shown.current = true;
+    sweep.setValue(0);
+    once.start();
+    return () => {
+      once.stop();
+      sweep.setValue(1);
+    };
   }, [scanning, reduced, sweep]);
 
   return (

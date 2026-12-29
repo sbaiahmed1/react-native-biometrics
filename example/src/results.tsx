@@ -34,6 +34,9 @@ type Results = {
    */
   run: (api: string, action: () => Promise<Outcome>) => Promise<Result | null>;
   report: (result: Omit<Result, 'at'>) => void;
+  /** How tall the console is now, so a section can scroll clear of it. */
+  consoleHeight: number;
+  setConsoleHeight: (height: number) => void;
 };
 
 const ResultsContext = createContext<Results | null>(null);
@@ -50,6 +53,7 @@ export const errorCode = (error: unknown) =>
 export function ResultsProvider({ children }: { children: ReactNode }) {
   const [latest, setLatest] = useState<Result | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [consoleHeight, setConsoleHeight] = useState(0);
   const running = useRef(false);
 
   const report = useCallback((result: Omit<Result, 'at'>) => {
@@ -83,8 +87,8 @@ export function ResultsProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ latest, busy, run, report }),
-    [latest, busy, run, report]
+    () => ({ latest, busy, run, report, consoleHeight, setConsoleHeight }),
+    [latest, busy, run, report, consoleHeight]
   );
 
   return (

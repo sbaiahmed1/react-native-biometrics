@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import {
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import {
   authenticateWithOptions,
+  AuthType,
   BiometricStrength,
   isSensorAvailable,
   simplePrompt,
@@ -21,20 +28,28 @@ const BIOMETRY_NAMES: Record<string, string> = {
   Biometrics: 'Biometrics',
 };
 
-/** The four prompts of the library, one for each choice under the sensor. */
+/**
+ * The four prompts of the library, one for each choice under the sensor.
+ * `takesPasscode` says whether the prompt can be answered with the device
+ * passcode on iOS, where the result does not tell the two apart.
+ */
 const PROMPTS = {
   simple: {
     label: 'Simple',
     api: 'simplePrompt()',
-    about: 'Asks for biometrics and nothing else.',
+    about:
+      'Shows the prompt with one line of text. On Android it takes the screen lock when no strong biometric is set up.',
+    takesPasscode: false,
     ask: () => simplePrompt('Please authenticate to continue'),
   },
   passcode: {
     label: 'Passcode',
     api: 'authenticateWithOptions()',
     about: 'Falls back to the device passcode.',
+    takesPasscode: true,
     ask: () =>
       authenticateWithOptions({
+        returnAuthType: true,
         title: 'Confirm it’s you',
         subtitle: 'Use biometrics or your device passcode',
         description: 'A prompt with every option set',
@@ -47,9 +62,12 @@ const PROMPTS = {
   strong: {
     label: 'Strong',
     api: 'authenticateWithOptions({ Strong })',
-    about: 'Asks for strong biometrics, and falls back to weak ones.',
+    about:
+      'Asks Android for strong (Class 3) biometrics, and falls back to weak ones. iOS has one strength only.',
+    takesPasscode: false,
     ask: () =>
       authenticateWithOptions({
+        returnAuthType: true,
         title: 'Strong biometrics',
         subtitle: 'Falls back to weak if strong is unavailable',
         cancelLabel: 'Cancel',
@@ -60,8 +78,10 @@ const PROMPTS = {
     label: 'Weak',
     api: 'authenticateWithOptions({ Weak })',
     about: 'Accepts weak biometrics. Only Android tells them apart.',
+    takesPasscode: true,
     ask: () =>
       authenticateWithOptions({
+        returnAuthType: true,
         title: 'Weak biometrics',
         subtitle: 'Class 2 biometrics are accepted',
         cancelLabel: 'Not now',
@@ -75,6 +95,26 @@ const PROMPTS = {
 
 type Prompt = keyof typeof PROMPTS;
 
+/**
+ * How the user got through, in words, or undefined when the result does
+ * not say. A passcode must never be reported as a face or a fingerprint.
+ */
+const method = (
+  result: BiometricAuthResult,
+  prompt: Prompt,
+  biometry: string
+) => {
+  if (result.authType === AuthType.DeviceCredentials) {
+    return 'the device passcode';
+  }
+  if (Platform.OS === 'ios') {
+    // iOS names the biometry of the device, also after a passcode. It can
+    // be believed only for a prompt that takes no passcode.
+    return PROMPTS[prompt].takesPasscode ? undefined : biometry;
+  }
+  return result.authType === AuthType.Biometrics ? 'biometrics' : undefined;
+};
+
 export default function AuthScreen() {
   const theme = useTheme();
   const { width } = useWindowDimensions();
@@ -82,12 +122,18 @@ export default function AuthScreen() {
   const [sensor, setSensor] = useState<BiometricSensorInfo | null>(null);
   const [prompt, setPrompt] = useState<Prompt>('simple');
   const [answer, setAnswer] = useState<BiometricAuthResult | null>(null);
+  // The prompt that gave the answer, since the choice can change after it.
+  const [answered, setAnswered] = useState<Prompt>('simple');
 
   const chosen = PROMPTS[prompt];
   const asking = busy === chosen.api;
   const biometry = sensor?.biometryType
     ? (BIOMETRY_NAMES[sensor.biometryType] ?? 'Biometrics')
     : 'Biometrics';
+
+  const through = answer?.success
+    ? method(answer, answered, biometry)
+    : undefined;
 
   // The code of the failure that the sentence is about, if there is one.
   const code = answer
@@ -125,6 +171,7 @@ export default function AuthScreen() {
       try {
         const result = await chosen.ask();
         setAnswer(result);
+        setAnswered(prompt);
         return {
           ok: result.success,
           title: result.success ? 'Authenticated' : 'Not authenticated',
@@ -155,9 +202,8 @@ export default function AuthScreen() {
             answer.success
               ? [
                   { fact: 'Authenticated' },
-                  answer.fallbackUsed
-                    ? ' after a fallback.'
-                    : ` with ${biometry}.`,
+                  through ? ` with ${through}` : '',
+                  answer.fallbackUsed ? ', after a fallback.' : '.',
                 ]
               : [{ fact: 'Not authenticated.', danger: true }]
           }
@@ -173,7 +219,7 @@ export default function AuthScreen() {
                     ? 'A passcode is set.'
                     : 'No passcode is set.',
                 ]
-              : [{ fact: 'No biometrics', danger: true }, ' on this device.']
+              : [{ fact: 'Biometrics are unavailable.', danger: true }]
           }
         />
       ) : (
@@ -209,7 +255,7 @@ export default function AuthScreen() {
       <Group title="This device">
         <Fact
           label="Biometry"
-          value={sensor?.available ? biometry : 'None'}
+          value={sensor?.available ? biometry : 'Unavailable'}
           danger={sensor ? !sensor.available : false}
         />
         <Fact

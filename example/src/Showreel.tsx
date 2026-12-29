@@ -28,7 +28,6 @@ import { display, mono, space, type, useTheme } from './theme';
  * little sooner on one device than on the other.
  */
 
-const KEY = 'showreel-key';
 const PAYLOAD = 'transfer:42.00:EUR';
 
 type Step = {
@@ -41,6 +40,15 @@ type Step = {
 
 type Result = { ok: boolean; title: string; detail?: string };
 
+/** What one playing of the showreel keeps from step to step. */
+type Take = {
+  /** An alias of its own, so no key of the user is ever replaced. */
+  key: string;
+  /** Whether the first step found a sensor. */
+  ready: boolean;
+  signature: string;
+};
+
 const shorten = (value = '', size = 22) =>
   value.length > size ? `${value.slice(0, size)}…` : value;
 
@@ -51,15 +59,20 @@ const biometryName = (biometry?: string) => {
   return Platform.OS === 'android' ? 'Fingerprint' : 'Biometrics';
 };
 
-let signature = '';
+const codeOf = (error: unknown) =>
+  typeof error === 'object' && error !== null && 'code' in error
+    ? String((error as { code: unknown }).code)
+    : String(error);
 
-const STEPS: Step[] = [
+/** The steps, with the second each one starts at and shows its result at. */
+const stepsOf = (take: Take): Step[] => [
   {
     call: 'isSensorAvailable()',
     at: 0,
     reveal: 0.9,
     run: async () => {
       const info = await isSensorAvailable();
+      take.ready = info.available;
       return {
         ok: info.available,
         title: info.available
@@ -74,12 +87,21 @@ const STEPS: Step[] = [
     at: 2.8,
     reveal: 6.6,
     run: async () => {
-      const result = await simplePrompt('Confirm it’s you');
-      return {
-        ok: result.success,
-        title: result.success ? 'Authenticated' : 'Cancelled',
-        detail: result.success ? 'success: true' : result.errorCode,
-      };
+      // Without a sensor, Android would ask for the screen lock here.
+      if (!take.ready) {
+        return { ok: false, title: 'No sensor', detail: 'prompt skipped' };
+      }
+      try {
+        const result = await simplePrompt('Confirm it’s you');
+        return {
+          ok: result.success,
+          title: result.success ? 'Authenticated' : 'Cancelled',
+          detail: result.success ? 'success: true' : result.errorCode,
+        };
+      } catch (error) {
+        // A cancelled prompt rejects.
+        return { ok: false, title: 'Cancelled', detail: codeOf(error) };
+      }
     },
   },
   {
@@ -87,8 +109,14 @@ const STEPS: Step[] = [
     at: 8.8,
     reveal: 9.8,
     run: async () => {
-      await deleteKeys(KEY).catch(() => undefined);
-      const { publicKey } = await createKeys(KEY, 'ec256');
+      // failIfExists: the alias is new, and nothing may be replaced.
+      const { publicKey } = await createKeys(
+        take.key,
+        'ec256',
+        undefined,
+        false,
+        true
+      );
       return {
         ok: Boolean(publicKey),
         title: 'Key pair created',
@@ -102,16 +130,16 @@ const STEPS: Step[] = [
     reveal: 15.4,
     run: async () => {
       const result = await signWithOptions({
-        keyAlias: KEY,
+        keyAlias: take.key,
         data: PAYLOAD,
         promptTitle: 'Approve transfer',
         promptSubtitle: '42.00 EUR',
       });
-      signature = result.signature ?? '';
+      take.signature = result.signature ?? '';
       return {
         ok: result.success,
         title: result.success ? 'Signed' : 'Not signed',
-        detail: result.success ? shorten(signature) : result.errorCode,
+        detail: result.success ? shorten(take.signature) : result.errorCode,
       };
     },
   },
@@ -120,7 +148,11 @@ const STEPS: Step[] = [
     at: 17.2,
     reveal: 17.9,
     run: async () => {
-      const { valid } = await validateSignature(KEY, PAYLOAD, signature);
+      const { valid } = await validateSignature(
+        take.key,
+        PAYLOAD,
+        take.signature
+      );
       return {
         ok: valid,
         title: valid ? 'Signature valid' : 'Invalid',
@@ -136,6 +168,12 @@ export default function Showreel({ onDone }: { onDone: () => void }) {
   const [index, setIndex] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
   const started = useRef(Date.now());
+  const take = useRef<Take>({
+    key: `showreel-${Date.now()}`,
+    ready: false,
+    signature: '',
+  }).current;
+  const steps = useRef(stepsOf(take)).current;
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -150,7 +188,7 @@ export default function Showreel({ onDone }: { onDone: () => void }) {
     let live = true;
 
     (async () => {
-      for (const [at, step] of STEPS.entries()) {
+      for (const [at, step] of steps.entries()) {
         await wait(step.at);
         if (!live) return;
         setIndex(at);
@@ -171,10 +209,12 @@ export default function Showreel({ onDone }: { onDone: () => void }) {
     return () => {
       live = false;
       timers.forEach(clearTimeout);
+      // The key of this run goes with it, also when it is left early.
+      deleteKeys(take.key).catch(() => undefined);
     };
-  }, [onDone]);
+  }, [onDone, steps, take]);
 
-  const step = STEPS[index]!;
+  const step = steps[index]!;
 
   return (
     <View
@@ -186,9 +226,9 @@ export default function Showreel({ onDone }: { onDone: () => void }) {
       <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'} />
       <View
         style={styles.progress}
-        accessibilityLabel={`Step ${index + 1} of ${STEPS.length}`}
+        accessibilityLabel={`Step ${index + 1} of ${steps.length}`}
       >
-        {STEPS.map((item, at) => (
+        {steps.map((item, at) => (
           <View
             key={item.call}
             style={[
