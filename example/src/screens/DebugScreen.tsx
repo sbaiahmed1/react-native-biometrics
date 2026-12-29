@@ -199,7 +199,7 @@ export default function DebugScreen({
 
       <Group
         title="Device integrity"
-        note="Looks for root, a jailbreak, runtime hooks such as Frida, and an attached debugger."
+        note="Looks for root, a jailbreak, runtime hooks such as Frida, and an attached debugger. On Android a device with no screen lock or no secure hardware counts as compromised too."
       >
         {integrity ? (
           <>
@@ -232,6 +232,35 @@ export default function DebugScreen({
                     : 'None'
               }
             />
+            {/* Android also weighs these two, so they show where it sends them. */}
+            {integrity.isKeyguardSecure === undefined ? null : (
+              <Fact
+                label="Screen lock"
+                value={
+                  undetermined(integrity)
+                    ? 'Unknown'
+                    : integrity.isKeyguardSecure
+                      ? 'Set'
+                      : 'Not set'
+                }
+                danger={!undetermined(integrity) && !integrity.isKeyguardSecure}
+              />
+            )}
+            {integrity.hasSecureHardware === undefined ? null : (
+              <Fact
+                label="Secure hardware"
+                value={
+                  undetermined(integrity)
+                    ? 'Unknown'
+                    : integrity.hasSecureHardware
+                      ? 'Yes'
+                      : 'No'
+                }
+                danger={
+                  !undetermined(integrity) && !integrity.hasSecureHardware
+                }
+              />
+            )}
           </>
         ) : null}
         <Row

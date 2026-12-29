@@ -82,7 +82,7 @@ const stepsOf = (take: Take): Step[] => [
         ok: info.available,
         title: info.available
           ? `${biometryName(info.biometryType)} ready`
-          : 'No sensor',
+          : 'Unavailable',
         detail: info.available ? 'available: true' : info.error,
       };
     },
@@ -96,8 +96,8 @@ const stepsOf = (take: Take): Step[] => [
       if (!take.ready) {
         return {
           ok: false,
-          // A check that failed found nothing, which is not "no sensor".
-          title: take.ready === false ? 'No sensor' : 'Sensor not read',
+          // A check that failed found nothing, which is not "unavailable".
+          title: take.ready === false ? 'Unavailable' : 'Sensor not read',
           detail: 'prompt skipped',
         };
       }
@@ -160,15 +160,20 @@ const stepsOf = (take: Take): Step[] => [
     at: 17.2,
     reveal: 17.9,
     run: async () => {
-      const { valid } = await validateSignature(
+      // Without a signature there is nothing to check, and an empty one
+      // is not an invalid one.
+      if (!take.signature) {
+        return { ok: false, title: 'Nothing to check', detail: 'not signed' };
+      }
+      const { valid, error } = await validateSignature(
         take.key,
         PAYLOAD,
         take.signature
       );
       return {
         ok: valid,
-        title: valid ? 'Signature valid' : 'Invalid',
-        detail: 'valid: ' + String(valid),
+        title: valid ? 'Signature valid' : error ? 'Not verified' : 'Invalid',
+        detail: error ?? 'valid: ' + String(valid),
       };
     },
   },

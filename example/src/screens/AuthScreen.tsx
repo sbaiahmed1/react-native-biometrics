@@ -142,11 +142,24 @@ export default function AuthScreen() {
     ? (BIOMETRY_NAMES[sensor.biometryType] ?? 'Biometrics')
     : 'Biometrics';
 
-  // What the two controls say they ask for. A prompt that also takes the
-  // device's lock says so, since that is a way through it.
-  const asks = chosen.takesPasscode
-    ? `Ask for ${biometry} or ${LOCK}`
-    : `Ask for ${biometry}`;
+  // The ways through the chosen prompt, which the two controls name. On
+  // Android the simple prompt asks for strong biometrics. Without them it
+  // shows the screen lock instead, together with weak biometrics before
+  // Android 11.
+  const strong = sensor?.available && sensor.biometricStrength === 'strong';
+  const ways: 'biometric' | 'lock' | 'both' = chosen.takesPasscode
+    ? 'both'
+    : Platform.OS === 'android' && prompt === 'simple' && sensor && !strong
+      ? Number(Platform.Version) >= 30
+        ? 'lock'
+        : 'both'
+      : 'biometric';
+  const asks =
+    ways === 'both'
+      ? `Ask for ${biometry} or ${LOCK}`
+      : ways === 'lock'
+        ? `Ask for the ${LOCK}`
+        : `Ask for ${biometry}`;
 
   const through = answer?.success
     ? method(answer, answered, biometry)
@@ -183,7 +196,9 @@ export default function AuthScreen() {
         setUnread(null);
         return {
           ok: info.available,
-          title: info.available ? 'Sensor available' : 'No sensor available',
+          // Not available is also a sensor with nothing enrolled, or one
+          // that is locked out. It does not mean there is no sensor.
+          title: info.available ? 'Sensor available' : 'Biometrics unavailable',
           data: info,
         };
       }),
@@ -333,7 +348,7 @@ export default function AuthScreen() {
                 ok: info.available,
                 title: info.available
                   ? 'Weak biometrics available'
-                  : 'No weak biometrics',
+                  : 'Weak biometrics unavailable',
                 data: info,
               };
             })
