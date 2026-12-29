@@ -3,7 +3,7 @@ title: Non-Biometric Signing (No Prompts)
 sidebar_label: Non-Biometric Signing
 ---
 
-Create Keychain/Keystore-backed RSA or EC keys that sign **without any biometric prompt** — the modern replacement for the `react-native-rsa-native` use case. The library has no function that returns the private key, and the key is hardware-backed where the device supports it. On Android, both key types go into StrongBox when the device has it, and otherwise where the device's Keystore puts them. On an iOS device, EC keys go into the Secure Enclave, and RSA keys reside in the regular Keychain. Only the user-authentication requirement is removed.
+Create Keychain/Keystore-backed RSA or EC keys that sign **without any biometric prompt** — the modern replacement for the `react-native-rsa-native` use case. The library has no function that returns the private key. Whether the key is hardware-backed depends on the device and the key type. On Android, the library tries StrongBox first for both key types when the device has it. When that fails, or with `useStrongBox: false`, the key is kept where the device's Keystore puts it. On an iOS device, EC keys go into the Secure Enclave, and RSA keys reside in the regular Keychain. Only the user-authentication requirement is removed.
 
 ```typescript
 import {

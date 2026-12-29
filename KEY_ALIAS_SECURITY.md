@@ -96,19 +96,13 @@ The library uses the default alias when a key function is called without an alia
    
    // Migrate once. After the migration, the alias in use is the new one.
    if (oldAlias !== NEW_ALIAS) {
-     try {
-       // Create the key under the new alias first. failIfExists keeps a key
-       // that is already there. Without it, createKeys() replaces that key.
-       await createKeysWithOptions({ keyAlias: NEW_ALIAS, failIfExists: true });
-     } catch (error) {
-       if ((error as { code?: string }).code !== 'KEY_ALREADY_EXISTS') {
-         // No key was created. The old alias stays in use, and the next run
-         // tries again.
-         throw error;
-       }
-     }
+     // Create the key under the new alias first. Choose an alias that the app
+     // has not used: createKeys() replaces a key that is already under it,
+     // such as one left by an earlier run that did not finish.
+     await createKeys(NEW_ALIAS);
 
-     // Configure the new alias only after a key exists under it
+     // Configure the new alias only after its key exists. If createKeys()
+     // rejects, the old alias stays in use and the next run tries again.
      await configureKeyAlias(NEW_ALIAS);
 
      // Optionally delete old keys (be careful!)

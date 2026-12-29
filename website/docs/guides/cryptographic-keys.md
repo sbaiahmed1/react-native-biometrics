@@ -137,9 +137,10 @@ For device-bound signing without any user interaction — server authentication,
 request signing, attestation — keys can be created with no user-authentication
 requirement. The library still has no function that returns the private
 key. Only the prompt is removed. Hardware backing follows the same
-platform matrix as biometric keys (see the table above): Android keys are
-in StrongBox when the device has it and otherwise where the device's
-Keystore puts them, iOS EC keys use the Secure Enclave on device, and iOS
+platform matrix as biometric keys (see the table above): on Android the
+library tries StrongBox first when the device has it, and a key outside
+StrongBox is kept where the device's Keystore puts it, iOS EC keys use the
+Secure Enclave on device, and iOS
 RSA keys reside in the regular Keychain without hardware protection —
 non-exportable via the API, but not hardware-resident. This covers the use
 cases previously served by `react-native-rsa-native`.

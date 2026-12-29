@@ -78,7 +78,7 @@ type BiometricAuthResult = {
   success: boolean;          // Always true. A failure or a cancel rejects the promise
   error?: string;            // Never set. Read error.message from the rejection
   errorCode?: string;        // Never set. Read error.code from the rejection
-  fallbackUsed?: boolean;    // Android only. Present when strong biometrics could not be used and weak ones could. At run time the value is the string 'weak', not true, so test it for truthiness
+  fallbackUsed?: boolean;    // Android only. Present when strong biometrics could not be used and weak ones could. At run time the value is the string 'weak', not true, so test it for truthiness. Only authenticateWithOptions() sets it. simplePrompt() never does
   biometricStrength?: BiometricStrength;  // Android only, from authenticateWithOptions(): the biometric class that could be used when the prompt was built. When no biometric could be used, it is the string 'unavailable', which the type does not list
   authType?: AuthType;       // Only when returnAuthType is true. Android: the method the user used. iOS: the biometric type of the device, not the method used
 }
