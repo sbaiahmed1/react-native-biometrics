@@ -35,8 +35,15 @@ guard export.status == .completed else {
   try? FileManager.default.removeItem(at: part)
   fail("the file was not written: \(String(describing: export.error))")
 }
-try? FileManager.default.removeItem(at: out)
-do { try FileManager.default.moveItem(at: part, to: out) } catch {
+// replaceItemAt swaps the two files in one step, so a film that was there is
+// never missing, also when the swap fails.
+do {
+  if FileManager.default.fileExists(atPath: out.path) {
+    _ = try FileManager.default.replaceItemAt(out, withItemAt: part)
+  } else {
+    try FileManager.default.moveItem(at: part, to: out)
+  }
+} catch {
   fail("could not move the file to \(out.path): \(error.localizedDescription)")
 }
 print("muxed")
