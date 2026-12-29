@@ -217,7 +217,7 @@ The unscoped package by SelfLender used a class. This package uses functions, an
 
 | Old call | Use here | Watch for |
 |---|---|---|
-| `new ReactNativeBiometrics({ allowDeviceCredentials })` | No instance | Pass `allowDeviceCredentials` per call: to `authenticateWithOptions`, and to `createKeysWithOptions` for keys. For a key, Android needs Android 11 or later, and creation rejects below it. |
+| `new ReactNativeBiometrics({ allowDeviceCredentials })` | No instance | Pass `allowDeviceCredentials` per call: to `authenticateWithOptions`, and to `createKeysWithOptions` for keys. A key with `allowDeviceCredentials: true` needs Android 11 or later, and creation rejects below it. |
 | `rnBiometrics.isSensorAvailable()` | `isSensorAvailable()` | `BiometryTypes` is exported under the same name. Android reports `'Biometrics'`. |
 | `simplePrompt({ promptMessage })` | `simplePrompt(message)` or `authenticateWithOptions({ title })` | The message is positional, and **a cancel rejects**. Code that only checks `result.success` needs a `try`/`catch`. If the old instance allowed device credentials, use `authenticateWithOptions` with `allowDeviceCredentials: true`: `simplePrompt` is biometric-only on iOS. |
 | `biometricKeysExist()` | `keyExists(alias)`, which resolves a boolean | Not `validateKeyIntegrity`, which prompts. Test the result for truthiness: on iOS a failed lookup can resolve `undefined`. |
