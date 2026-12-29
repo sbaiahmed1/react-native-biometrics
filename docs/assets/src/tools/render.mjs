@@ -18,8 +18,10 @@ const option = (name, fallback) => {
   const at = args.indexOf(`--${name}`);
   return at === -1 ? fallback : args.splice(at, 2)[1];
 };
-const [width, height] = option('size', '1920x1080').split('x').map(Number);
-const fps = Number(option('fps', '30'));
+// An option at the end of the line has no value. It becomes an empty text,
+// which the checks below refuse.
+const [width, height] = (option('size', '1920x1080') ?? '').split('x').map(Number);
+const fps = Number(option('fps', '30') ?? '');
 const [page, captures, out, ...preview] = args;
 const usage = (problem) => {
   console.error(`${problem}\nUsage: node render.mjs <page.html> <captures folder> <output folder> [--size WxH] [--fps N] [times...]`);
@@ -139,10 +141,15 @@ try {
     throw new Error('The page does not define window.DURATION as a number of seconds');
   }
 
+  // The page sets the duration. The number of frames is checked before the
+  // list of times is made, so a page that is wrong cannot fill the memory.
+  const frameCount = Math.round(duration * fps);
+  if (!preview.length && (!Number.isSafeInteger(frameCount) || frameCount < 1 || frameCount > 1_000_000)) {
+    throw new Error(`${duration} s at ${fps} frames a second gives ${frameCount} frames: it takes 1 to 1000000`);
+  }
   const times = preview.length
     ? preview.map(Number)
-    : Array.from({ length: Math.round(duration * fps) }, (_, frame) => frame / fps);
-  if (!times.length) throw new Error(`${duration} s at ${fps} frames a second gives no frame`);
+    : Array.from({ length: frameCount }, (_, frame) => frame / fps);
   for (const [index, time] of times.entries()) {
     const drawn = await send('Runtime.evaluate', { expression: `setTime(${time})`, awaitPromise: true });
     if (drawn.result?.exceptionDetails) throw new Error(JSON.stringify(drawn.result.exceptionDetails).slice(0, 600));
