@@ -110,7 +110,8 @@ export default function KeysScreen({
   // late is dropped.
   const reads = useRef(0);
   const scans = useRef(0);
-  // The aliases a key was made or deleted under since the app opened.
+  // The aliases this section knows since the app opened: every alias that
+  // was the default, and every alias a key was made or deleted under.
   const used = useRef(new Set<string>());
 
   const typed = aliasInput.trim();
@@ -159,13 +160,16 @@ export default function KeysScreen({
   /**
    * Finds which of this example's keys exist. getAllKeys() lists the keys
    * under one alias only, so the aliases the example uses are asked one by
-   * one: the default alias, the one typed in Setup, every alias a key was
-   * made or deleted under since the app opened, and the two of the last
-   * group.
+   * one: the default alias and the ones that were the default before it,
+   * the one typed in Setup, every alias a key was made or deleted under
+   * since the app opened, and the two of the last group.
    */
   const readKeys = useCallback(async (extra?: string) => {
     const scan = ++scans.current;
     const fallback = await getDefaultKeyAlias();
+    // The key under a default alias keeps its tag when another alias
+    // becomes the default.
+    if (fallback) used.current.add(fallback);
     const candidates = [
       ...new Set([
         fallback,
@@ -228,6 +232,21 @@ export default function KeysScreen({
     if (changed === NO_AUTH_KEY) noAuthSignature.current = null;
   };
 
+  /**
+   * Runs a call that makes, replaces or deletes the keys under some
+   * aliases, then reads the card and the tags again. That also happens when
+   * the call rejects: it can fail after the key that was there is gone, and
+   * the screen must not go on showing that key or checking its signature.
+   */
+  const changing = async <T,>(changed: string[], call: () => Promise<T>) => {
+    try {
+      return await call();
+    } finally {
+      changed.forEach(forgetSignatures);
+      await refresh(alias, changed.includes(alias));
+    }
+  };
+
   const create = () =>
     onAlias('createKeys()', async () => {
       // Creating replaces the key under the alias. So the card has to be
@@ -241,9 +260,7 @@ export default function KeysScreen({
           data: { hint: 'The key under this alias was not read yet' },
         };
       }
-      const result = await createKeys(alias, keyType);
-      forgetSignatures(alias);
-      await refresh(alias, true);
+      const result = await changing([alias], () => createKeys(alias, keyType));
       return {
         title: `${keyType.toUpperCase()} key pair created`,
         data: result,
@@ -454,9 +471,7 @@ export default function KeysScreen({
                 : before && !before.error
                   ? false
                   : undefined;
-              const result = await deleteKeys(alias);
-              forgetSignatures(alias);
-              await refresh(alias, true);
+              const result = await changing([alias], () => deleteKeys(alias));
               return {
                 ok: result.success && existed !== false,
                 // When the key could not be read before, the row can't say
@@ -563,14 +578,14 @@ export default function KeysScreen({
           api="createKeysWithOptions()"
           onPress={() =>
             run('createKeysWithOptions()', async () => {
-              const result = await createKeysWithOptions({
-                keyAlias: NO_AUTH_KEY,
-                keyType: 'rsa2048',
-                requireAuthentication: false,
-              });
               // A signature of the key that was replaced is of no use now.
-              noAuthSignature.current = null;
-              await refresh(alias, alias === NO_AUTH_KEY);
+              const result = await changing([NO_AUTH_KEY], () =>
+                createKeysWithOptions({
+                  keyAlias: NO_AUTH_KEY,
+                  keyType: 'rsa2048',
+                  requireAuthentication: false,
+                })
+              );
               return { title: 'RSA key created, no prompt', data: result };
             })
           }
@@ -664,15 +679,16 @@ export default function KeysScreen({
           api="sign() on a biometric key"
           onPress={() =>
             run('sign() on a biometric key', async () => {
-              await createKeys(BIOMETRIC_KEY);
-              const result = await sign({
-                keyAlias: BIOMETRIC_KEY,
-                data: NO_AUTH_PAYLOAD,
+              const result = await changing([BIOMETRIC_KEY], async () => {
+                await createKeys(BIOMETRIC_KEY);
+                return sign({
+                  keyAlias: BIOMETRIC_KEY,
+                  data: NO_AUTH_PAYLOAD,
+                });
               });
               const refused =
                 !result.success &&
                 result.errorCode === 'KEY_REQUIRES_AUTHENTICATION';
-              await refresh(alias, alias === BIOMETRIC_KEY);
               return {
                 ok: refused,
                 title: refused ? 'Refused, as expected' : 'Unexpected result',
@@ -687,13 +703,10 @@ export default function KeysScreen({
           danger
           onPress={() =>
             run('deleteKeys(exampleKeys)', async () => {
-              await deleteKeys(NO_AUTH_KEY);
-              await deleteKeys(BIOMETRIC_KEY);
-              noAuthSignature.current = null;
-              await refresh(
-                alias,
-                alias === NO_AUTH_KEY || alias === BIOMETRIC_KEY
-              );
+              await changing([NO_AUTH_KEY, BIOMETRIC_KEY], async () => {
+                await deleteKeys(NO_AUTH_KEY);
+                await deleteKeys(BIOMETRIC_KEY);
+              });
               return { title: 'Example keys deleted' };
             })
           }

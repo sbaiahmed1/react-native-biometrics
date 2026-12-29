@@ -28,10 +28,16 @@ const BIOMETRY_NAMES: Record<string, string> = {
   Biometrics: 'Biometrics',
 };
 
+// What the device's own lock is called. iOS has a passcode. Android has a
+// PIN, a pattern or a password, and the library does not say which of them
+// is set, so there it is a screen lock.
+const LOCK = Platform.OS === 'ios' ? 'passcode' : 'screen lock';
+const LOCK_TITLE = Platform.OS === 'ios' ? 'Passcode' : 'Screen lock';
+
 /**
  * The four prompts of the library, one for each choice under the sensor.
- * `takesPasscode` says whether the prompt can be answered with the device
- * passcode on iOS, where the result does not tell the two apart.
+ * `takesPasscode` says whether the prompt can be answered with the device's
+ * lock. On iOS the result does not tell that apart from a face or a finger.
  */
 const PROMPTS = {
   simple: {
@@ -43,18 +49,18 @@ const PROMPTS = {
     ask: () => simplePrompt('Please authenticate to continue'),
   },
   passcode: {
-    label: 'Passcode',
+    label: LOCK_TITLE,
     api: 'authenticateWithOptions()',
-    about: 'Falls back to the device passcode.',
+    about: `Falls back to the ${LOCK} of the device.`,
     takesPasscode: true,
     ask: () =>
       authenticateWithOptions({
         returnAuthType: true,
         title: 'Confirm it’s you',
-        subtitle: 'Use biometrics or your device passcode',
+        subtitle: `Use biometrics or your ${LOCK}`,
         description: 'A prompt with every option set',
         cancelLabel: 'Not now',
-        fallbackLabel: 'Use passcode',
+        fallbackLabel: `Use ${LOCK}`,
         allowDeviceCredentials: true,
         disableDeviceFallback: false,
       }),
@@ -77,7 +83,7 @@ const PROMPTS = {
   weak: {
     label: 'Weak',
     api: 'authenticateWithOptions({ Weak })',
-    about: 'Accepts weak biometrics. Only Android tells them apart.',
+    about: `Accepts weak biometrics, and falls back to the ${LOCK}. Only Android tells weak and strong biometrics apart.`,
     takesPasscode: true,
     ask: () =>
       authenticateWithOptions({
@@ -85,7 +91,7 @@ const PROMPTS = {
         title: 'Weak biometrics',
         subtitle: 'Class 2 biometrics are accepted',
         cancelLabel: 'Not now',
-        fallbackLabel: 'Use passcode',
+        fallbackLabel: `Use ${LOCK}`,
         allowDeviceCredentials: true,
         disableDeviceFallback: false,
         biometricStrength: BiometricStrength.Weak,
@@ -105,7 +111,7 @@ const method = (
   biometry: string
 ) => {
   if (result.authType === AuthType.DeviceCredentials) {
-    return 'the device passcode';
+    return `the ${LOCK}`;
   }
   if (Platform.OS === 'ios') {
     // iOS names the biometry of the device, also after a passcode. It can
@@ -135,6 +141,12 @@ export default function AuthScreen() {
   const biometry = sensor?.biometryType
     ? (BIOMETRY_NAMES[sensor.biometryType] ?? 'Biometrics')
     : 'Biometrics';
+
+  // What the two controls say they ask for. A prompt that also takes the
+  // device's lock says so, since that is a way through it.
+  const asks = chosen.takesPasscode
+    ? `Ask for ${biometry} or ${LOCK}`
+    : `Ask for ${biometry}`;
 
   const through = answer?.success
     ? method(answer, answered, biometry)
@@ -221,7 +233,7 @@ export default function AuthScreen() {
           scanning={asking}
           onPress={ask}
           disabled={busy !== null}
-          label={`Ask for ${biometry}`}
+          label={asks}
         />
       </View>
 
@@ -249,8 +261,8 @@ export default function AuthScreen() {
                   { fact: biometry },
                   ' is ready. ',
                   sensor.isDeviceSecure
-                    ? 'A passcode is set.'
-                    : 'No passcode is set.',
+                    ? `A ${LOCK} is set.`
+                    : `No ${LOCK} is set.`,
                 ]
               : [{ fact: 'Biometrics are unavailable.', danger: true }]
           }
@@ -282,7 +294,7 @@ export default function AuthScreen() {
 
       <View style={styles.action}>
         <Pill
-          title={`Ask for ${biometry}`}
+          title={asks}
           onPress={ask}
           running={asking}
           disabled={busy !== null}
@@ -298,7 +310,7 @@ export default function AuthScreen() {
           danger={sensor ? !sensor.available : false}
         />
         <Fact
-          label="Passcode"
+          label={LOCK_TITLE}
           value={sensor ? (sensor.isDeviceSecure ? 'Set' : 'Not set') : unknown}
         />
         {sensor?.error ? (
