@@ -11,7 +11,7 @@ metadata:
 
 Biometric prompts (Face ID, Touch ID, Optic ID, Android fingerprint and face) and Keychain/Keystore signing keys for React Native, as named functions from a TurboModule.
 
-The types give you the signatures. This guide covers what they cannot: which calls throw and which return a failure, where iOS and Android differ, and which options are security decisions. Exact signatures are in the installed source, `node_modules/@sbaiahmed1/react-native-biometrics/src/index.tsx`. It is one readable file, and when it disagrees with this guide, it wins.
+The types give you the signatures. This guide covers what they cannot: which calls throw and which return a failure, where iOS and Android differ, and which options are security decisions. Exact signatures are in the installed source, `node_modules/@sbaiahmed1/react-native-biometrics/src/index.tsx`. It is one readable file. When its signatures or its code disagree with this guide, they win. Its comments do not win in version 1.0.0, because some are wrong there: the comment on `biometricStrength` for key creation says "Android only", and that option has an effect on iOS only.
 
 ## Three checks before writing code
 
@@ -24,7 +24,7 @@ import {
 } from '@sbaiahmed1/react-native-biometrics';
 ```
 
-**The native module has to be in the build.** The library needs React Native 0.81 or later with the new architecture, and it does not run in Expo Go. When the module is missing, the import still works and every native call rejects with `code: 'NATIVE_MODULE_UNAVAILABLE'`, so an import that succeeds proves nothing. Installing the package or changing its config means a native rebuild. [references/setup.md](references/setup.md) has the Expo plugin, the bare setup and the Jest mock.
+**The native module has to be in the build.** The library needs React Native 0.81 or later with the new architecture, and it does not run in Expo Go. When the module is missing from an iOS or Android build, the import still works and every native call rejects with `code: 'NATIVE_MODULE_UNAVAILABLE'`, so an import that succeeds proves nothing. Installing the package or changing its config means a native rebuild. Web is different: with react-native-web, importing the package root throws at import, before a `Platform.OS` check around a call can run. Keep that import out of the web bundle, in a `.native.ts` file next to a web stub or in a `require` behind `Platform.OS !== 'web'`. [references/setup.md](references/setup.md) has the Expo plugin, the bare setup, web and the Jest mock.
 
 **Match the tool to the promise being made.**
 
@@ -46,10 +46,11 @@ The library signs; it does not store secrets. To keep a token behind biometrics,
 |---|---|
 | `simplePrompt`, `authenticateWithOptions` | A **rejection**; read `error.code`. They resolve only with `{ success: true }`. |
 | `signWithOptions`, `verifyKeySignature`, `sign` | A **resolved** `{ success: false, errorCode, error }`, also when the user cancels. |
-| `isSensorAvailable` | A **resolved** `{ available: false, errorCode, error }`. |
-| `createKeys`, `createKeysWithOptions`, `deleteKeys`, `getPublicKey`, `isKeyValid`, `configureKeyAlias` | A **rejection** with `error.code`. |
+| `isSensorAvailable` | A **resolved** `{ available: false, errorCode, error }`. On Android it rejects with `BIOMETRIC_ERROR` when the check itself throws. |
+| `isKeyValid` | A **resolved** boolean. `false` means the key is missing or invalidated. A **rejection** means the check could not tell: keep the key and try again later. |
+| `createKeys`, `createKeysWithOptions`, `deleteKeys`, `getPublicKey`, `configureKeyAlias` | A **rejection** with `error.code`. |
 
-After a prompt, `if (!result.success)` is dead code, and a cancel that is not caught becomes an unhandled rejection. Every prompt needs `try`/`catch`, and every signing call needs its `success` checked. Wrap signing in `try`/`catch` too, because any call rejects when the native module is missing.
+After a prompt, `if (!result.success)` is dead code, and a cancel that is not caught becomes an unhandled rejection. Every prompt needs `try`/`catch`, and every signing call needs its `success` checked. Wrap signing and `isSensorAvailable` in `try`/`catch` too, because any call rejects when the native module is missing.
 
 ### 2. Error codes are spelled differently on each platform
 
@@ -68,14 +69,14 @@ A cancel is not an error. Leave the user where they were and show nothing.
 
 Android lets only Class 3 ("strong") biometrics or the device credential unlock a Keystore key. Camera face unlock is Class 2 on most phones. So:
 
-- `isSensorAvailable()` can answer `available: true` with `biometricStrength: 'weak'`. Creating a key then rejects with `CREATE_KEYS_ERROR`. Check the strength before offering a key-based feature.
+- `isSensorAvailable()` can answer `available: true` with `biometricStrength: 'weak'`. Creating a key then rejects with `CREATE_KEYS_ERROR`. Check the strength before offering a key-based feature. Make that check with no options: asked for `BiometricStrength.Weak`, it answers `'weak'` on a device with strong biometrics too.
 - `signWithOptions` never offers weak face unlock, whatever `biometricStrength` you pass it.
 - For those users, either create the key with `allowDeviceCredentials: true` (Android 11 and later) so the PIN can unlock it, or prompt with `authenticateWithOptions` and then `sign()` with a prompt-free key. Both cost something. A key that accepts the device credential is no longer invalidated when a fingerprint or face is added, on either platform, and anyone who knows the PIN can use it. With the second, only your code links the prompt to the signature.
 
 ### 5. Passcode fallback is decided in different places
 
-- **Prompts:** `authenticateWithOptions` is biometric-only unless you pass `allowDeviceCredentials: true`. `simplePrompt` has no such option: on iOS it is biometric-only, and on Android it shows the PIN prompt by itself when no usable biometric is enrolled, then reports plain success. Prefer `authenticateWithOptions` whenever the difference matters.
-- **Keys:** decided when the key is created (`allowDeviceCredentials`), not when it signs.
+- **Prompts:** `authenticateWithOptions` is biometric-only unless you pass `allowDeviceCredentials: true`. `simplePrompt` has no such option. On iOS it is biometric-only. On Android it checks one biometric class, strong unless its second argument is `{ biometricStrength: BiometricStrength.Weak }`, and when that class cannot be used the prompt takes the device credential instead (before Android 11, a weak biometric as well). So on Android 11 and later `simplePrompt(message)` shows the device-credential prompt on a phone with only weak face unlock. The result is `{ success: true }` either way and does not say which was used. Prefer `authenticateWithOptions` whenever the difference matters.
+- **Keys:** decided when the key is created (`allowDeviceCredentials`). Signing cannot add the device credential. On Android, `disableDeviceFallback: true` in `signWithOptions` removes it from that one prompt. iOS ignores that option.
 
 Whether a passcode may stand in for a biometric is a product and security decision. If the task doesn't say, ask or state the choice you made.
 
@@ -87,7 +88,7 @@ Put the alias in a constant and pass it to every key call. Some functions read `
 
 - The library does not queue prompts. Disable the trigger while a call is pending; on Android an overlapped prompt can leave the earlier promise pending forever.
 - Call only while the app is active. A prompt requested from the background on Android may never settle.
-- Never pass an empty string as a title, message or cancel label. Android rejects it with an error that carries no library code.
+- Never pass an empty string as a title, message or cancel label. What follows depends on the call. On Android an empty title or message makes a prompt reject with an error that carries no library code, and an empty `promptTitle` makes signing resolve `SIGNATURE_CREATION_FAILED`. iOS refuses an empty prompt text too.
 - On a Face ID device the system sheet shows little or none of your text. Show what is being approved in your own screen first.
 
 ### 8. Names that mislead
@@ -96,11 +97,11 @@ Put the alias in a constant and pass it to every key call. Some functions read `
 |---|---|
 | `verifyKeySignature` | Creates a signature, with positional arguments. Use `signWithOptions`. |
 | `validateSignature` | Checks a signature on the device, for SHA-256 and UTF-8 input only. It does not replace verification on the server. |
-| `validateKeyIntegrity` | Runs a test signature, so it shows a biometric prompt for a protected key. For "is there a key" use `keyExists`. For "does it still work" use `isKeyValid`. |
+| `validateKeyIntegrity` | Runs a test signature, so it shows a biometric prompt for a protected key, and on the iOS Simulator it asks for authentication for every key. For "is there a key" use `keyExists`. For "does it still work" use `isKeyValid`. |
 | `subscribeToBiometricChanges` | Delivers nothing until `startBiometricChangeDetection()` is called, and then only when the app returns to the foreground. |
-| `getKeyAttributes`, `getDiagnosticInfo`, `runBiometricTest` | Information for a debug screen. Several fields are constants on Android, so don't enforce policy from them. |
+| `getKeyAttributes`, `getDiagnosticInfo`, `runBiometricTest` | Information for a debug screen. Several fields are constants on both platforms, so don't enforce policy from them. To learn whether a key is hardware-backed, read `integrityChecks.hardwareBacked` from `validateKeyIntegrity()`. |
 
-`isKeyValid` is in releases after 1.0.0. If the installed version does not export it, treat a signing failure that repeats as a key to recreate.
+`isKeyValid` is in releases after 1.0.0. On iOS it can resolve `true` for an invalidated key when the library has no record of the enrolled biometrics for that key, for example a key left over from an earlier install. So on every version, treat a signing failure that repeats as a key to recreate.
 
 ## Recipe: unlock with biometrics
 
@@ -115,7 +116,8 @@ export type UnlockResult = 'unlocked' | 'cancelled' | 'use-password';
 
 export async function unlockWithBiometrics(): Promise<UnlockResult> {
   try {
-    // Resolves even when biometrics are unusable; the reason is in errorCode.
+    // Resolves when biometrics cannot be used, with the reason in errorCode.
+    // A rare rejection (Android, when the check throws) goes to the catch.
     const sensor = await isSensorAvailable();
     if (!sensor.available) {
       return 'use-password';
@@ -124,12 +126,17 @@ export async function unlockWithBiometrics(): Promise<UnlockResult> {
     await authenticateWithOptions({
       title: 'Unlock Acme',
       subtitle: 'Confirm it is you',
-      cancelLabel: 'Use password',
+      cancelLabel: 'Cancel', // a press rejects with the cancel code, like a dismissal
       allowDeviceCredentials: false, // true adds the device passcode as a fallback
     });
     return 'unlocked';
   } catch (error) {
-    return biometricFailure(error) === 'cancelled' ? 'cancelled' : 'use-password';
+    const failure = biometricFailure(error);
+    if (__DEV__ && failure === 'not-linked') {
+      console.warn('The biometrics native module is missing. Rebuild the app.');
+    }
+    // A cancel leaves the user on your lock screen: put the password button there.
+    return failure === 'cancelled' ? 'cancelled' : 'use-password';
   }
 }
 ```
@@ -205,8 +212,10 @@ export async function approve(challenge: string, title: string): Promise<Approva
     ) {
       return { status: 'enroll-again' };
     }
-    // Android reports an invalidated key as SIGNATURE_CREATION_FAILED, the code
-    // it uses for other signing failures too. See "When a key stops working".
+    // An invalidated key can also arrive here. Android reports it as
+    // SIGNATURE_CREATION_FAILED, the code it uses for other signing failures
+    // too. iOS sends BIOMETRY_CURRENT_SET_CHANGED only when the library has an
+    // enrollment record for the key. See "When a key stops working".
     return { status: 'failed', reason };
   } catch (error) {
     return { status: 'failed', reason: biometricFailure(error) };
@@ -218,7 +227,7 @@ On `enroll-again`, make the user sign in with their primary credential before a 
 
 When several accounts can sign in on one device, put the account in the alias. With one shared alias, the second account's setup replaces the first account's key.
 
-Releases after 1.0.0 export `isKeyValid(alias)`, which tells an invalidated key from another signing failure without a prompt. Where it exists, call it before returning `failed`, and return `enroll-again` when it resolves `false`. On 1.0.0, offer setup again when the failure repeats.
+Releases after 1.0.0 export `isKeyValid(alias)`, which tells an invalidated key from another signing failure without a prompt. Where it exists, call it before returning `failed`, and return `enroll-again` when it resolves `false`. A rejection from it means the state is unknown: keep the key and return `failed`. On every version, offer setup again when the failure repeats, because on iOS `isKeyValid` can resolve `true` for an invalidated key.
 
 The signature format, a Node verifier, key options and what invalidates a key are in [references/keys-and-signing.md](references/keys-and-signing.md).
 
@@ -230,7 +239,7 @@ This guide names many risks, and most apps have a few of them. In a bug fix or a
 
 | Task | File |
 |---|---|
-| Install, Expo config plugin, bare setup, build errors, Jest mock, simulators, moving from `react-native-biometrics` | [references/setup.md](references/setup.md) |
+| Install, Expo config plugin, bare setup, build errors, web, Jest mock, simulators, moving from `react-native-biometrics` | [references/setup.md](references/setup.md) |
 | Handling a failure, the code tables, the `biometricFailure()` helper | [references/errors.md](references/errors.md) |
 | `isSensorAvailable`, `simplePrompt`, `authenticateWithOptions`: options and results per platform | [references/prompts.md](references/prompts.md) |
 | Creating keys, signing, verifying on a server, invalidated keys, prompt-free keys, aliases | [references/keys-and-signing.md](references/keys-and-signing.md) |

@@ -41,12 +41,12 @@ const { publicKey } = await createKeysWithOptions({
 | Option | Default | Effect |
 |---|---|---|
 | `keyAlias` | The configured or platform default | Name of the key. Always pass it. |
-| `keyType` | **`'ec256'` on iOS, `'rsa2048'` on Android** | Always pass it. `'ec256'` is the better default: on iOS only EC keys live in the Secure Enclave, and RSA keys sit in the ordinary Keychain. |
+| `keyType` | **`'ec256'` on iOS, `'rsa2048'` on Android** | Always pass it. `'ec256'` is the better default: on an iOS device only EC keys live in the Secure Enclave, and RSA keys sit in the ordinary Keychain. |
 | `requireAuthentication` | `true` | `false` makes a prompt-free key; see below. |
 | `biometricStrength` | Unset | **iOS:** `Strong` binds the key to the biometrics enrolled now, so a later enrollment invalidates it. Unset or `Weak` lets any biometric enrolled later use the key. **Android:** no effect; a protected key always needs Class 3. |
 | `allowDeviceCredentials` | `false` | `true` lets the device passcode unlock the key as well. Android needs API 30 or later, otherwise creation rejects. Such a key is not invalidated by an enrollment change on either platform, and on iOS `biometricStrength` is ignored for it. |
 | `failIfExists` | `false` | `true` rejects with `KEY_ALREADY_EXISTS` in place of replacing the key. |
-| `useStrongBox` | `true` | Android only. `false` keeps the key in the TEE. Use it only for devices where signing fails with `KEY_USER_NOT_AUTHENTICATED` right after a successful prompt. |
+| `useStrongBox` | `true` | Android only. `false` skips StrongBox. The device's Keystore then decides where the key is kept, usually the TEE. Use it only for devices where signing fails with `KEY_USER_NOT_AUTHENTICATED` right after a successful prompt. |
 
 Facts to design around:
 
@@ -55,22 +55,24 @@ Facts to design around:
 - **The settings are fixed at creation.** To change the key type, the strength or the fallback, delete and recreate the key, and register the new public key.
 - **`publicKey` is base64 X.509 SubjectPublicKeyInfo DER** on both platforms and for both key types. Send it to the server as it is.
 - **Keep the public key from creation.** On iOS, `getPublicKey()` can reject with `KEY_REQUIRES_AUTHENTICATION` for a protected key.
-- **Android may put the key in StrongBox.** A StrongBox key signs with SHA-256 only.
+- **Android may put the key in StrongBox.** The library asks for StrongBox when the device has it, and creates the key again without StrongBox when that fails. It asks for no other hardware. A StrongBox key signs with SHA-256 only. To learn whether a key is hardware-backed, read `integrityChecks.hardwareBacked` from `validateKeyIntegrity()`.
 
 ## What the device needs at creation
 
 | Key | iOS | Android |
 |---|---|---|
-| Protected, biometric only | A device passcode | An enrolled Class 3 biometric. Otherwise `CREATE_KEYS_ERROR`, "At least one biometric must be enrolled". |
+| Protected, biometric only | A device passcode and an enrolled biometric | An enrolled Class 3 biometric. Otherwise `CREATE_KEYS_ERROR`, "At least one biometric must be enrolled". |
 | Protected, `allowDeviceCredentials: true` | A device passcode | A screen lock, and API 30 or later |
 | `requireAuthentication: false` | Nothing | Nothing |
 
-`isSensorAvailable()` does not settle this on Android: it can say `available: true` for weak biometrics. Check `biometricStrength`; see [prompts.md](prompts.md).
+The iOS column is what Apple documents for these key settings. The library does not check it: creation rejects with `KEY_CREATION_FAILED` when the Keychain refuses the key. Call `isSensorAvailable()` before creating a biometric-only key.
+
+`isSensorAvailable()` does not settle this on Android by `available` alone: it can say `available: true` for weak biometrics. Check `biometricStrength` from the call without options, because a call that asks for `BiometricStrength.Weak` answers `'weak'` on a Class 3 device too. See [prompts.md](prompts.md).
 
 ## Aliases
 
 - Pass the alias explicitly to every key function, from one constant.
-- Never pass `''`. `signWithOptions`, `sign`, `keyExists`, `getPublicKey` and `createKeysWithOptions` read it as "the default alias". `createKeys`, `deleteKeys`, `validateSignature`, `validateKeyIntegrity`, `getKeyAttributes` and `getAllKeys` read it as a literal empty name.
+- Never pass `''`. `createKeysWithOptions`, `signWithOptions`, `sign`, `verifyKeySignature`, `keyExists`, `isKeyValid` and `getPublicKey` read it as "the default alias". `createKeys`, `deleteKeys`, `validateSignature`, `validateKeyIntegrity`, `getKeyAttributes` and `getAllKeys` read it as a literal empty name.
 - The default alias is `biometric_key` on Android and `<bundle id>.ReactNativeBiometricsKey` on iOS. Read it with `getDefaultKeyAlias()`; don't hardcode it.
 - `configureKeyAlias(alias)` changes the default and persists across launches. It is one slot, not a registry, and it moves no keys: a key made under the old alias stays there.
 - `getAllKeys(alias?)` returns the key under that alias or the default. It does not list the app's keys.
@@ -96,16 +98,16 @@ if (result.success && result.signature) {
 |---|---|---|
 | `promptTitle` | The reason text. Pass it: without it, the cancel text is not applied either. | Dialog title |
 | `promptSubtitle` | Ignored | Dialog subtitle |
-| `cancelButtonText` | Cancel button | Cancel button; ignored when the key allows the device credential |
+| `cancelButtonText` | Cancel button | Cancel button. Ignored when the prompt offers the device credential: the key allows it and `disableDeviceFallback` is not `true`. |
 | `inputEncoding` | `InputEncoding.UTF8` (default) or `InputEncoding.Base64` | Same |
-| `disableDeviceFallback` | Ignored. The key's own setting decides. | `true` removes the device credential for this one signature |
+| `disableDeviceFallback` | Ignored. The key's own setting decides. | `true` removes the device credential for this one signature, and the cancel button is shown again |
 | `biometricStrength` | Ignored | No effect. The prompt offers what the key accepts. |
 | `returnAuthType` | Adds `authType` | Adds `authType` |
 
-- Failures resolve with `success: false`; see [errors.md](errors.md).
+- Failures resolve with `success: false`; see [errors.md](errors.md). On Android, signing checks before it prompts whether the biometrics it needs can be used. When they cannot, it resolves `errorCode: 'BIOMETRIC_NOT_AVAILABLE'`, whatever the reason. Nothing enrolled is one reason, for example with `disableDeviceFallback: true` on a key that allows the device credential.
 - **Android may prompt twice.** Some devices drop the signing operation when the prompt stays open too long. The library shows the prompt once more by itself. This is expected.
 - **Weak face unlock is never offered on Android**, because it cannot unlock a key.
-- A prompt-free key signs through `signWithOptions` too, silently. Don't count on the prompt appearing unless the key was created to require it.
+- A prompt-free key signs through `signWithOptions` too, with no prompt on Android or on an iOS device. On the Simulator `signWithOptions` asks for authentication for every key, and resolves `success: false` when the Simulator cannot authenticate. `sign()` never prompts, so use it for these keys. Don't count on the prompt appearing unless the key was created to require it.
 
 ## What is signed, and the format on the wire
 
@@ -118,7 +120,7 @@ if (result.success && result.signature) {
 | Signature string | Standard base64 with padding, one line. Not base64url. |
 | Public key string | Standard base64 of SPKI DER, no PEM header |
 
-Base64 input has to be standard base64. iOS rejects base64url with `INVALID_INPUT_ENCODING`; Android can drop the `-` and `_` characters and sign something else. Convert WebAuthn-style base64url challenges first:
+Base64 input has to be standard base64. For input that is not, such as base64url, iOS resolves `errorCode: 'INVALID_INPUT_ENCODING'`. Android skips characters outside the alphabet, such as `-` and `_`, signs the bytes that are left and reports success. It gives that code only for some malformed input, such as bad padding. Convert WebAuthn-style base64url challenges first:
 
 ```ts
 const standard = base64url.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(base64url.length / 4) * 4, '=');
@@ -126,7 +128,7 @@ const standard = base64url.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.cei
 
 ## Verifying on a server
 
-Node.js, for both key types:
+Node.js, for both key types, for `data` that was signed as UTF-8 text (the default):
 
 ```ts
 import { createPublicKey, verify } from 'node:crypto';
@@ -163,6 +165,7 @@ Other stacks:
 - **OpenSSL:** `openssl pkey -pubin -inform DER` reads the decoded key.
 - **WebCrypto and JOSE (ES256):** they expect the raw 64-byte `r‖s` form. Convert the DER signature first, or verification fails with a correct signature.
 - **SHA-512:** when the app signs with `SignatureAlgorithm.SHA512with…`, verify with SHA-512.
+- **Base64 input:** when the app signs with `inputEncoding: InputEncoding.Base64`, the decoded bytes are signed. In the Node sample, verify `Buffer.from(challenge, 'base64')`, not the UTF-8 bytes of the base64 string.
 
 ## The challenge
 
@@ -188,9 +191,9 @@ A key created with `allowDeviceCredentials: true` survives enrollment changes on
 
 How it shows up:
 
-- iOS: `signWithOptions` resolves `errorCode: 'BIOMETRY_CURRENT_SET_CHANGED'`.
+- iOS: `signWithOptions` resolves `errorCode: 'BIOMETRY_CURRENT_SET_CHANGED'`. That code depends on a record of the enrolled biometrics, which the library saved when it created the key. Without the record, after a reinstall for example, another code arrives.
 - Android: `signWithOptions` resolves `errorCode: 'SIGNATURE_CREATION_FAILED'`, the same code as other signing failures. `keyExists()` still answers `true`.
-- Either, in releases after 1.0.0: `isKeyValid(alias)` resolves `false`, without a prompt. Call it when the app becomes active to decide whether to offer approval or setup, and after a failed signature to tell an invalidated key from another failure. A rejection means the state could not be read; try again later and keep the key.
+- Either, in releases after 1.0.0: `isKeyValid(alias)` resolves `false`, without a prompt. `false` means the key is missing or invalidated, so offer setup again. Call it when the app becomes active to decide whether to offer approval or setup, and after a failed signature to tell an invalidated key from another failure. A rejection means the state could not be read; try again later and keep the key. On iOS it can resolve `true` for an invalidated key when the library has no record of the enrolled biometrics for that key, for example a key left over from an earlier install.
 
 ```ts
 // Releases after 1.0.0. Never prompts.
@@ -200,7 +203,7 @@ if (!usable) {
 }
 ```
 
-On 1.0.0 there is no silent check. Offer setup again when a signature fails repeatedly with `SIGNATURE_CREATION_FAILED`.
+On 1.0.0 there is no silent check. Offer setup again when a signature fails repeatedly: with `SIGNATURE_CREATION_FAILED` on Android, and on iOS with any code that is not a cancel. Keep this rule where `isKeyValid` exists too: on iOS `true` from it does not prove that the key still signs.
 
 Recovery: `deleteKeys(alias)`, have the user sign in again with their primary credential, create a new key, register the new public key. Don't re-register silently: the person who just added a fingerprint would get access straight back.
 
@@ -218,12 +221,12 @@ const { publicKey } = await createKeysWithOptions({
 
 const result = await sign({
   keyAlias: 'com.acme.wallet.device',
-  data: canonicalRequest,
+  data: canonicalRequest, // your own string, for example the method, path and body hash
   algorithm: SignatureAlgorithm.SHA256withECDSA, // optional; must match the key type
 });
 ```
 
-- The private key still cannot be exported, and it stays on the device.
+- The library has no function that returns a private key. Whether the key is hardware-backed depends on the device and the key type, as for a protected key. On iOS only an EC key on a device is in the Secure Enclave. `validateKeyIntegrity()` reports it in `integrityChecks.hardwareBacked`.
 - It proves the device, not the person. Anyone holding the unlocked phone can use it.
 - `sign()` on a protected key never prompts. It resolves `KEY_REQUIRES_AUTHENTICATION`.
 - `algorithm` must match the key type, or the result is `INVALID_ALGORITHM`. SHA-512 on a StrongBox key gives `UNSUPPORTED_ALGORITHM`.
@@ -235,7 +238,7 @@ const result = await sign({
 | Function | Limits |
 |---|---|
 | `validateSignature(alias, data, signature)` | A check on the device with the stored public key. It assumes UTF-8 input and SHA-256, so it cannot check base64-input or SHA-512 signatures. The alias has to be passed. It is useful in a demo, not as the verification. |
-| `validateKeyIntegrity(alias)` | Makes a test signature. A protected key shows a prompt with fixed English text. Treat anything but `valid === true` as failure. |
-| `getKeyAttributes(alias)` | `exists` and `userAuthenticationRequired` are real. On Android, `hardwareBacked` and `securityLevel` are constants. |
+| `validateKeyIntegrity(alias)` | Makes a test signature. A protected key shows a prompt whose text the app cannot set. On Android that text is fixed and English. On the Simulator it asks for authentication for every key, and resolves `valid: false` when the Simulator cannot authenticate. Treat anything but `valid === true` as failure. |
+| `getKeyAttributes(alias)` | `exists` and `userAuthenticationRequired` are read from the key. `purposes`, `digests` and `padding` are constants on both platforms, and on Android so are `hardwareBacked` and `securityLevel`. On iOS a protected key can come back with `userAuthenticationRequired` as its only attribute. For hardware backing, read `integrityChecks.hardwareBacked` from `validateKeyIntegrity()`. |
 | `sha256(data)` | Returns base64, not hex. |
-| `configure({ keyAlias })` | The same as `configureKeyAlias`. `keyPrefix` is ignored. |
+| `configure({ keyAlias })` | The same as `configureKeyAlias` for a non-empty alias. With `''` or no alias it resolves and changes nothing, where `configureKeyAlias('')` rejects (`INVALID_KEY_ALIAS` on Android, `EMPTY_KEY_ALIAS` on iOS). `keyPrefix` is ignored. |
