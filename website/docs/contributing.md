@@ -145,7 +145,7 @@ When you're sending a pull request:
   - Follow existing code style
   - Add tests for new features
   - Update documentation
-  - Test on both iOS and Android
+  - Test code changes on both iOS and Android
 
 ## Code Style
 
