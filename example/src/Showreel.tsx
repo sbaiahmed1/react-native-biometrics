@@ -197,9 +197,16 @@ export default function Showreel({ onDone }: { onDone: () => void }) {
   useEffect(() => {
     const timers: ReturnType<typeof setTimeout>[] = [];
     const elapsed = () => (Date.now() - started.current) / 1000;
+    // The steps follow one clock, and a step can't show its result before
+    // its call answers. A prompt that is answered late puts the reel behind
+    // its plan. The rest of the plan then moves back by as much, so that
+    // every later step still stays on screen for its own time.
+    let behind = 0;
     const wait = (until: number) =>
       new Promise((done) =>
-        timers.push(setTimeout(done, Math.max(0, until - elapsed()) * 1000))
+        timers.push(
+          setTimeout(done, Math.max(0, until + behind - elapsed()) * 1000)
+        )
       );
     let live = true;
 
@@ -214,6 +221,7 @@ export default function Showreel({ onDone }: { onDone: () => void }) {
           title: 'Error',
           detail: codeOf(error),
         }));
+        behind = Math.max(behind, elapsed() - step.reveal);
         await wait(step.reveal);
         if (!live) return;
         setResult(outcome);

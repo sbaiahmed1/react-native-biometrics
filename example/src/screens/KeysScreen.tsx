@@ -255,6 +255,14 @@ export default function KeysScreen({
       return await call();
     } finally {
       changed.forEach(forgetSignatures);
+      // What was known about the validity of a key that changed belongs to
+      // the key that is gone. It is dropped here, so that no other read,
+      // such as the one made when the app comes back, can bring it back.
+      setCardKey((previous) =>
+        changed.includes(previous.alias)
+          ? { ...previous, usable: undefined }
+          : previous
+      );
       await refresh(alias, changed.includes(alias));
     }
   };
@@ -378,7 +386,7 @@ export default function KeysScreen({
                 asksFirst === false
                   ? 'This key signs without a prompt. The library never hands out the private key.'
                   : asksFirst
-                    ? 'The library never hands out the private key. It signs after a biometric check.'
+                    ? 'The library never hands out the private key. It signs after the user authenticates.'
                     : 'The library never hands out the private key. Whether this key asks before it signs could not be read.',
               action: 'Sign the payload',
               api: 'verifyKeySignature()',
@@ -458,9 +466,9 @@ export default function KeysScreen({
               await readCard(alias);
               return {
                 ok: result.valid,
-                // A result with an error is of a check that did not run to
-                // its end: its prompt was cancelled, or the key could not
-                // be used. That is not a key that failed the check.
+                // A result with an error does not say which it is: a check
+                // whose prompt was cancelled, or a key that can no longer
+                // be used. So the title claims neither.
                 title: result.valid
                   ? 'Key is intact'
                   : there === false
@@ -468,7 +476,7 @@ export default function KeysScreen({
                     : there === undefined
                       ? 'The key could not be read'
                       : result.error
-                        ? 'The check did not finish'
+                        ? 'Key not verified'
                         : 'Key failed the check',
                 data: result,
               };
@@ -697,22 +705,24 @@ export default function KeysScreen({
                     algorithm,
                   };
                 }
-                // On Android a key made in StrongBox, which is the default
-                // where the phone has one, signs with SHA-256 only.
+                // The library refuses an algorithm the key was not made
+                // for. On Android that is SHA-512 for a key in StrongBox,
+                // or for one made before SHA-512 was supported.
                 const refused = result.errorCode === 'UNSUPPORTED_ALGORITHM';
                 return {
                   ok: result.success,
                   title: result.success
                     ? 'Signed, no prompt'
                     : refused
-                      ? 'This key does not sign with this digest'
+                      ? 'This key does not take this algorithm'
                       : 'Not signed',
-                  data: refused
-                    ? {
-                        ...result,
-                        hint: 'On Android a key in StrongBox signs with SHA-256 only',
-                      }
-                    : result,
+                  data:
+                    refused && Platform.OS === 'android'
+                      ? {
+                          ...result,
+                          hint: 'A key in StrongBox, or one made before SHA-512 was supported, signs with SHA-256 only',
+                        }
+                      : result,
                 };
               })
             }

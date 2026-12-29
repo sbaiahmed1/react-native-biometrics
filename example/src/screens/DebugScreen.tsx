@@ -199,7 +199,7 @@ export default function DebugScreen({
 
       <Group
         title="Device integrity"
-        note="Looks for root, a jailbreak, runtime hooks such as Frida, and an attached debugger. On Android a device with no screen lock or no secure hardware counts as compromised too."
+        note="Looks for root, a jailbreak, runtime hooks such as Frida, and an attached debugger. On Android a device with no screen lock, or with a sensor that needs a security update, counts as compromised too."
       >
         {integrity ? (
           <>
@@ -246,15 +246,18 @@ export default function DebugScreen({
                 danger={!undetermined(integrity) && !integrity.isKeyguardSecure}
               />
             )}
+            {/* Android's hasSecureHardware says that the sensor needs no
+                security update. It is false too when that could not be
+                read, and it says nothing about which hardware is there. */}
             {integrity.hasSecureHardware === undefined ? null : (
               <Fact
-                label="Secure hardware"
+                label="Sensor security update"
                 value={
                   undetermined(integrity)
                     ? 'Unknown'
                     : integrity.hasSecureHardware
-                      ? 'Yes'
-                      : 'No'
+                      ? 'Not needed'
+                      : 'Needed, or not read'
                 }
                 danger={
                   !undetermined(integrity) && !integrity.hasSecureHardware
