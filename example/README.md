@@ -30,10 +30,14 @@ The library is a TurboModule, so the app runs React Native's new architecture on
 
 ## What's inside
 
+| Authenticate | Keys | Changes | Debug |
+| --- | --- | --- | --- |
+| ![The Authenticate section](./screenshots/authenticate.jpg) | ![The Keys section](./screenshots/keys.jpg) | ![The Changes section](./screenshots/changes.jpg) | ![The Debug section](./screenshots/debug.jpg) |
+
 The app follows the system's light or dark appearance and has four sections. Swipe sideways, or tap a title, to move between them. Every action shows its result on the bar at the bottom of the screen: press the bar to read the fields that came back.
 
 - **Authenticate** (`src/screens/AuthScreen.tsx`): sensor availability, the simple prompt, the prompt with a passcode fallback, strong and weak biometrics
-- **Keys** (`src/screens/KeysScreen.tsx`): key aliases, EC256 and RSA2048 key pairs, biometric signing, integrity checks, and signing without a prompt
+- **Keys** (`src/screens/KeysScreen.tsx`): key aliases, EC256 and RSA2048 key pairs, biometric signing, integrity and validity checks, and signing without a prompt
 - **Changes** (`src/screens/ChangesScreen.tsx`): biometric change detection events (see [BIOMETRIC_CHANGE_DETECTION.md](../BIOMETRIC_CHANGE_DETECTION.md))
 - **Debug** (`src/screens/DebugScreen.tsx`): the self-test, diagnostics, device integrity, logging, and a showreel that plays by itself for screen recordings
 
