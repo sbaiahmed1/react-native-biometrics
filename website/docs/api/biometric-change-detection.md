@@ -2,11 +2,11 @@
 title: Biometric Change Detection
 ---
 
-Monitor real-time changes to device biometric settings and enrollments.
+Get an event when the biometric settings or enrollments of the device have changed. The library checks each time the app returns to the foreground. It does not report a change made while the app was not running.
 
 ## `subscribeToBiometricChanges()`
 
-Subscribes to biometric change events. Returns an event subscription that can be used to unsubscribe later.
+Subscribes to biometric change events. Returns an event subscription that can be used to unsubscribe later. Subscribing alone delivers no events. Call `startBiometricChangeDetection()` too.
 
 ```typescript
 const subscribeToBiometricChanges = (
@@ -98,30 +98,44 @@ console.log('Stopped monitoring');
 
 ```typescript
 interface BiometricChangeEvent {
-  timestamp: number;        // Unix epoch milliseconds when the change occurred
-  changeType: string;       // Type of change (see below)
-  biometryType: string;     // Current biometry type
-  available: boolean;       // Whether biometrics are available
-  enrolled: boolean;        // Whether biometrics are enrolled
+  timestamp: number;        // Time of the check, in Unix epoch milliseconds
+  changeType:               // Type of change (see below)
+    | 'BIOMETRIC_ENABLED'
+    | 'BIOMETRIC_DISABLED'
+    | 'ENROLLMENT_CHANGED'
+    | 'HARDWARE_UNAVAILABLE'
+    | 'STATE_CHANGED';
+  biometryType: string;     // iOS: 'FaceID', 'TouchID', 'OpticID', 'Biometrics'
+                            // or 'None'. Android: 'Biometrics', 'None',
+                            // 'Unavailable' or 'Unknown'
+  available: boolean;       // Biometrics can be used only when available and
+                            // enrolled are both true
+  enrolled: boolean;        // Whether a biometric is enrolled and can be used.
+                            // On iOS this always equals available
 }
 ```
 
 **Change Types:**
 
-- `BIOMETRIC_ENABLED`: Biometrics became available
-- `BIOMETRIC_DISABLED`: Biometrics became unavailable
-- `ENROLLMENT_CHANGED`: Biometric enrollments added/removed
-- `HARDWARE_UNAVAILABLE`: Biometric hardware changed
-- `STATE_CHANGED`: General state change
+| Change type | iOS | Android |
+|---|---|---|
+| `BIOMETRIC_ENABLED` | Biometrics became usable, for example after the first face or fingerprint was enrolled. | The sensor became available. The event can arrive with nothing enrolled. |
+| `BIOMETRIC_DISABLED` | Biometrics stopped being usable, for example after every face or fingerprint was removed. | The sensor became unavailable. |
+| `ENROLLMENT_CHANGED` | A face or fingerprint was added or removed, and at least one is still enrolled. | The first biometric was enrolled, every biometric was removed, or the number of private keys in the app's Keystore changed. |
+| `HARDWARE_UNAVAILABLE` | The biometry type changed while biometrics stayed usable. | The sensor is still unavailable, and `biometryType` changed. |
+| `STATE_CHANGED` | iOS never sends this type. | The sensor is still unavailable, and the system reports a different status code. |
+
+The same user action gives a different change type on each platform. To learn whether biometrics can be used, read the fields: they can be used when `event.available && event.enrolled`.
 
 :::note Android
-Android reports enrollment only as enrolled or not enrolled. Adding another fingerprint to a device that already has one does not emit an event. It does invalidate biometric-only keys, and [`isKeyValid()`](./key-management.md#iskeyvalid) detects that without a prompt. See the [platform limitations](../guides/biometric-change-detection.md) in the guide.
+Android reports enrollment only as enrolled or not enrolled. Do not rely on an event when a fingerprint is added to a device that already has one. The added fingerprint does invalidate biometric-only keys, and [`isKeyValid()`](./key-management.md#iskeyvalid) detects that without a prompt. See the [platform limitations](../guides/biometric-change-detection.md) in the guide.
 :::
 
 **Complete Example:**
 
 ```javascript
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
+import { View } from 'react-native';
 import {
   subscribeToBiometricChanges,
   unsubscribeFromBiometricChanges,
@@ -130,23 +144,22 @@ import {
 } from '@sbaiahmed1/react-native-biometrics';
 
 const MyComponent = () => {
-  const [subscription, setSubscription] = useState(null);
-
   useEffect(() => {
     // Subscribe to changes
     const sub = subscribeToBiometricChanges((event) => {
       console.log('Biometric change:', event.changeType);
 
-      if (event.changeType === 'BIOMETRIC_DISABLED') {
-        alert('Biometrics were disabled on this device');
+      // Read the fields. The same user action gives a different change type
+      // on iOS and on Android.
+      if (event.enrolled === false) {
+        alert('Biometrics cannot be used on this device right now');
       }
     });
-    setSubscription(sub);
 
-    // Start detection
+    // Start detection. Subscribing alone delivers no events.
     startBiometricChangeDetection();
 
-    // Cleanup on unmount
+    // Cleanup on unmount. Stopping detection stops it for every subscriber.
     return () => {
       if (sub) {
         unsubscribeFromBiometricChanges(sub);

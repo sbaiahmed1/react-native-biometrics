@@ -26,7 +26,7 @@ import { enableLogging, setLogLevel, LogLevel, isSensorAvailable } from '@sbaiah
 enableLogging(true);
 setLogLevel(LogLevel.DEBUG);
 
-// All biometric operations will now be logged
+// The library's calls are now logged (development builds only)
 const sensorInfo = await isSensorAvailable();
 ```
 
@@ -35,11 +35,13 @@ const sensorInfo = await isSensorAvailable();
 ```typescript
 import { setDebugMode } from '@sbaiahmed1/react-native-biometrics';
 
-// Enable debug mode (automatically enables logging)
-await setDebugMode(true);
+// Enable debug mode in development builds only (automatically enables logging)
+if (__DEV__) {
+  await setDebugMode(true);
+  // Library calls are now logged at the DEBUG level and above
+}
 
-// All operations will be logged with DEBUG level
-// Disable debug mode to reduce logging
+// Disable debug mode to turn the JavaScript logger and the native logs off
 await setDebugMode(false);
 ```
 
@@ -86,7 +88,7 @@ enum LogLevel {
 
 ### Level Descriptions
 
-- **DEBUG**: Detailed information for debugging, including function entry/exit and parameter values
+- **DEBUG**: Detailed information for debugging, including the start of each call and its parameters
 - **INFO**: General operational information about successful operations
 - **WARN**: Warning conditions that don't prevent operation but should be noted
 - **ERROR**: Error conditions that prevent normal operation
@@ -94,9 +96,9 @@ enum LogLevel {
 
 ### Development and Release Builds
 
-The library only logs in development builds (when `__DEV__` is true). Release builds compile all of its logging out to keep the bundle small, so in production the library writes no log entries at all, whatever `enableLogging`, `setLogLevel` or `setDebugMode` say, and it adds nothing to `getLogs()`. To track failures in production, handle the rejections and `errorCode` values the API returns (see [Production Monitoring](#production-monitoring)).
+The JavaScript logger records the library's own calls only in development builds (when `__DEV__` is true). In a release build each library call skips its logging. The library then adds nothing to `getLogs()`, whatever `enableLogging`, `setLogLevel` or `setDebugMode` say. `setDebugMode(true)` also turns on native log lines. The library writes them in release builds too, and the setting is saved on the device until `setDebugMode(false)` is called. To track failures in production, handle the rejections and `errorCode` values the API returns (see [Production Monitoring](#production-monitoring)).
 
-Each API function logs under its own name as `context`, with the messages `<function> started`, `<function> completed` (the native result is attached as `data`) and `<function> failed` (the call's parameters are attached as `data`).
+Each API function logs under its own name as `context`. It writes `<function> started` at `DEBUG` with the call's parameters as `data`, then `<function> completed` at `INFO` with the native result as `data`, or `<function> failed` at `ERROR` with the error and the parameters. Data to sign, verify or hash is logged as a length only, and `authenticateWithOptions` doesn't log its parameters.
 
 ## Log Management
 
@@ -189,7 +191,7 @@ function analyzePerformance() {
 
 ### Production Monitoring
 
-The library doesn't log in release builds, so monitor failures from the results it returns instead:
+The JavaScript logger records nothing from library calls in release builds, so monitor failures from the results the library returns instead:
 
 ```typescript
 import { signWithOptions } from '@sbaiahmed1/react-native-biometrics';
@@ -266,7 +268,7 @@ const BiometricComponent: React.FC = () => {
 
 ### Error Reporting Integration
 
-`getLogs()` is only populated in development builds, so this attaches log context to reports from debug and test builds. In production, report the failed call's `errorCode` instead.
+The library adds entries to `getLogs()` only in development builds, so this attaches log context to reports from development builds. In production, report the failed call's `errorCode` instead.
 
 ```typescript
 import { getLogs, LogLevel } from '@sbaiahmed1/react-native-biometrics';
@@ -309,13 +311,13 @@ if (__DEV__) {
 
 ### Production
 
-Logging is development-only (see [Development and Release Builds](#development-and-release-builds)), so there is nothing to configure for production. Rely on the rejections and `errorCode` values the API returns.
+The JavaScript logger records the library's calls in development builds only (see [Development and Release Builds](#development-and-release-builds)). Keep `setDebugMode(true)` out of release builds, because the native log lines it turns on are written there too. Rely on the rejections and `errorCode` values the API returns.
 
 ### Performance
 
-1. **No Cost in Release Builds**: Logging is compiled out of production bundles
+1. **No Cost in Release Builds**: In a release build, each library call skips its logging
 2. **Use Appropriate Levels**: Higher log levels have less performance impact
-3. **Limit Log Storage**: Logs are stored in memory, so clear them regularly
+3. **Bounded Log Storage**: The logger keeps the 100 most recent entries in memory, and that limit cannot be set
 
 ## Troubleshooting
 
@@ -325,7 +327,7 @@ Logging is development-only (see [Development and Release Builds](#development-a
 - Ensure logging is enabled: `enableLogging(true)`
 - Check log level: `setLogLevel(LogLevel.DEBUG)`
 - Verify console output in your development environment
-- Logs only appear in development builds; release builds don't log at all
+- Entries from the library's own calls only appear in development builds
 
 **Too Many Logs**
 - Increase log level: `setLogLevel(LogLevel.INFO)` or higher
@@ -354,7 +356,7 @@ console.log('Error logs:', logs.filter(l => l.level === LogLevel.ERROR).length);
 
 ### Functions
 
-- `enableLogging(enabled: boolean)`: Enable/disable logging
+- `enableLogging(enabled: boolean = true)`: Enable/disable logging
 - `setLogLevel(level: LogLevel)`: Set minimum log level
 - `configureLogger(config: Partial<LoggerConfig>)`: Configure logger settings
 - `getLogs(): LogEntry[]`: Get all stored logs

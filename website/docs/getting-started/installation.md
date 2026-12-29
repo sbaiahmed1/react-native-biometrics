@@ -12,7 +12,7 @@ The library is a TurboModule and requires React Native's [new architecture](http
 
 ### Supported Biometric Types
 
-- **iOS**: Face ID, Touch ID
+- **iOS**: Face ID, Touch ID, Optic ID
 - **Android**: Fingerprint, Face Recognition, Iris Scanner
 - **Fallback**: Device PIN, Password, Pattern
 
@@ -49,10 +49,10 @@ Then apply the changes by regenerating the native projects with `npx expo prebui
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `faceIDPermission` | `string \| false` | A generic Face ID message | The iOS `NSFaceIDUsageDescription` text. Pass `false` to leave `Info.plist` untouched (e.g. when you manage it via `ios.infoPlist`). |
+| `faceIDPermission` | `string \| false` | The value already in `Info.plist`, or a generic Face ID message when there is none | The iOS `NSFaceIDUsageDescription` text. A string replaces a value that is already there (for example, from `ios.infoPlist`). Pass `false` to leave `Info.plist` untouched. |
 
 :::tip
-With the plugin in place, the manual **iOS Setup** and **Android Setup** permission steps below are handled for you (Expo projects only).
+With the plugin in place, the manual **iOS Setup** permission step below is handled for you (Expo projects only). The Android permissions don't need a manual step in any project.
 :::
 
 ## iOS Setup
@@ -86,7 +86,7 @@ The `NSFaceIDUsageDescription` key from step 1 is still required. Projects that 
 
 ## Android Setup
 
-1. **Add permissions to `android/app/src/main/AndroidManifest.xml`:**
+1. **Permissions need no change.** The `androidx.biometric` dependency adds `USE_BIOMETRIC` and `USE_FINGERPRINT` to the app's merged manifest. Declaring them in `android/app/src/main/AndroidManifest.xml` as well is harmless:
 
 ```xml
 <uses-permission android:name="android.permission.USE_FINGERPRINT" />

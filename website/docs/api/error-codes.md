@@ -41,9 +41,11 @@ Calls that need the native module reject with this code when it is missing — i
 | User canceled the prompt | `USER_CANCEL` | `USER_CANCELED` |
 | System canceled the prompt | `SYSTEM_CANCEL` | `SYSTEM_CANCELED` |
 | Too many failed attempts | `BIOMETRY_LOCKOUT` | `BIOMETRIC_LOCKOUT`, `BIOMETRIC_LOCKOUT_PERMANENT` |
-| No biometrics enrolled | `BIOMETRY_NOT_ENROLLED` | `NO_BIOMETRICS_ENROLLED` (prompts), `BiometricErrorNoneEnrolled` (`isSensorAvailable`) |
+| No biometrics enrolled | `BIOMETRY_NOT_ENROLLED` (`isSensorAvailable`), `BIOMETRY_NOT_AVAILABLE` (prompts) | `NO_BIOMETRICS_ENROLLED` (prompts), `BiometricErrorNoneEnrolled` (`isSensorAvailable`) |
 | No biometric hardware | `BIOMETRY_NOT_AVAILABLE` | `NO_BIOMETRIC_HARDWARE` (prompts), `BiometricErrorNoHardware` (`isSensorAvailable`) |
-| No passcode / device credential set | `PASSCODE_NOT_SET` | `NO_DEVICE_CREDENTIAL` |
+| No passcode / device credential set | `PASSCODE_NOT_SET` (`isSensorAvailable`), `BIOMETRY_NOT_AVAILABLE` (prompts) | `NO_DEVICE_CREDENTIAL` |
+
+On iOS, `simplePrompt()` and `authenticateWithOptions()` check whether authentication can start before they show the prompt. When that check fails, they reject with `BIOMETRY_NOT_AVAILABLE`, whatever the reason. Call `isSensorAvailable()` for the specific code.
 
 ## Authentication codes
 
@@ -84,18 +86,18 @@ On Android, `isSensorAvailable()` resolves with `available: false` and one of th
 |------|-------------|----------|
 | `BiometricErrorNoHardware` | The device has no biometric hardware. | Android |
 | `BiometricErrorHwUnavailable` | The biometric hardware is temporarily unavailable. | Android |
-| `BiometricErrorNoneEnrolled` | No biometric of the requested strength is enrolled. | Android |
+| `BiometricErrorNoneEnrolled` | No usable biometric is enrolled. | Android |
 | `BiometricErrorSecurityUpdateRequired` | A security update is required before biometrics can be used. | Android |
 | `BiometricErrorUnsupported` | The requested authenticator type is not supported on this Android version. | Android |
 | `BiometricStatusUnknown` | Android could not determine biometric availability. | Android |
 
 ## Signing codes
 
-`signWithOptions()`, `verifyKeySignature()` and `sign()` resolve with `success: false` and one of these codes in `errorCode`. On Android, prompt failures in `signWithOptions()` and `verifyKeySignature()` use the Android [authentication codes](#authentication-codes). On iOS, Keychain lookup failures use the [iOS Keychain status codes](#ios-keychain-status-codes).
+`signWithOptions()`, `verifyKeySignature()` and `sign()` resolve with `success: false` and one of these codes in `errorCode`. On Android, prompt failures in `signWithOptions()` and `verifyKeySignature()` use the Android [authentication codes](#authentication-codes). On iOS, Keychain lookup failures use the [iOS Keychain status codes](#ios-keychain-status-codes). On the iOS Simulator, a failed prompt in `signWithOptions()` and `verifyKeySignature()` resolves with one of the iOS [authentication codes](#authentication-codes).
 
 | Code | Description | Platform |
 |------|-------------|----------|
-| `INVALID_INPUT` | `sign()` was called with empty `data`. | Both |
+| `INVALID_INPUT` | `sign()`: no `data` reached the native module. Always pass `data` as a string. A `data` string, including an empty one, does not produce this code. | Both |
 | `INVALID_INPUT_ENCODING` | `inputEncoding` is `'base64'`, but `data` is not valid base64. | Both |
 | `KEY_NOT_FOUND` | No key exists for the alias. | Both |
 | `KEY_REQUIRES_AUTHENTICATION` | `sign()` was called on a key that needs user authentication; use `signWithOptions()` for those keys. | Both |
@@ -103,15 +105,15 @@ On Android, `isSensorAvailable()` resolves with `available: false` and one of th
 | `UNSUPPORTED_ALGORITHM` | `sign()`: the key does not support the requested algorithm (for example SHA-512 on an Android key created before SHA-512 support or inside StrongBox). | Both |
 | `SIGNATURE_CREATION_FAILED` | Signing failed, including Keystore or Secure Enclave errors after a successful prompt; `error` contains the native message. | Both |
 | `INVALID_KEY_TYPE` | The alias does not refer to a private key entry. | Android |
-| `BIOMETRIC_NOT_AVAILABLE` | `signWithOptions()`: no authenticator the key accepts is available, or `disableDeviceFallback` is set for a key that only accepts device credentials. | Android |
-| `ACTIVITY_NOT_AVAILABLE` | `signWithOptions()`: there is no active activity to show the prompt in. | Android |
-| `PROMPT_ERROR` | `signWithOptions()`: the biometric prompt could not be shown. | Android |
+| `BIOMETRIC_NOT_AVAILABLE` | `signWithOptions()` and `verifyKeySignature()`: no authenticator the key accepts is available. `signWithOptions()` also returns it when `disableDeviceFallback` is set for a key that only accepts device credentials. | Android |
+| `ACTIVITY_NOT_AVAILABLE` | `signWithOptions()` and `verifyKeySignature()`: there is no active activity to show the prompt in. | Android |
+| `PROMPT_ERROR` | `signWithOptions()` and `verifyKeySignature()`: the biometric prompt could not be shown. | Android |
 | `KEY_USER_NOT_AUTHENTICATED` | Keystore rejected the signing operation despite successful authentication (OEM auth-token delivery bug; automatically retried before this is returned — prompt the user to try again) | Android |
 | `SIGNATURE_OPERATION_EXPIRED` | Keystore discarded the signing operation after a successful prompt, usually because the prompt was open too long (seen with StrongBox keys). Returned only after an automatic second prompt failed the same way. Prompt the user to try again. | Android |
-| `BIOMETRY_CURRENT_SET_CHANGED` | `signWithOptions()`: biometric enrollment changed since a key created with `biometricStrength: 'strong'` was made, so the key must be recreated. | iOS |
-| `USER_CANCEL` | `signWithOptions()`: the user canceled authentication. | iOS |
-| `AUTHENTICATION_FAILED` | `signWithOptions()`: authentication failed. | iOS |
-| `KEY_ACCESS_FAILED` | `signWithOptions()`: the Secure Enclave reported corrupted key data. | iOS |
+| `BIOMETRY_CURRENT_SET_CHANGED` | `signWithOptions()` and `verifyKeySignature()`: biometric enrollment changed since a key created with `BiometricStrength.Strong` was made, so the key must be recreated. | iOS |
+| `USER_CANCEL` | `signWithOptions()` and `verifyKeySignature()`: the user canceled authentication. | iOS |
+| `AUTHENTICATION_FAILED` | `signWithOptions()` and `verifyKeySignature()`: authentication failed. | iOS |
+| `KEY_ACCESS_FAILED` | `signWithOptions()` and `verifyKeySignature()`: the Secure Enclave reported corrupted key data. | iOS |
 
 On iOS, `signWithOptions()`, `verifyKeySignature()` and `sign()` reject with `DATA_ENCODING_FAILED` if UTF-8 `data` can't be encoded.
 

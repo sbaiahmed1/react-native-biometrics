@@ -10,18 +10,20 @@ title: Troubleshooting
 
 ### iOS
 
-- **"Biometry is not available"**: Ensure Face ID/Touch ID is set up in device settings
-- **"Passcode not set"**: Device must have a passcode/password configured
-- **Build errors**: Make sure iOS deployment target is 11.0 or higher
+- **`BIOMETRY_NOT_AVAILABLE` or `BIOMETRY_NOT_ENROLLED`**: Ensure Face ID, Touch ID or Optic ID is set up in device settings
+- **`PASSCODE_NOT_SET`**: Device must have a passcode/password configured
+- **Build errors**: Make sure the iOS deployment target is 15.1 or higher
 
 ### Android
 
-- **"No biometric features available"**: Check if device has fingerprint sensor and it's enrolled
-- **"BiometricPrompt not available"**: Ensure Android API level 24+ (the library's default `minSdkVersion`) and the androidx.biometric dependency
-- **Permission denied**: Verify `USE_FINGERPRINT` and `USE_BIOMETRIC` permissions are added
+- **`BiometricErrorNoHardware` or `BiometricErrorNoneEnrolled`** (from `isSensorAvailable()`), **`NO_BIOMETRIC_HARDWARE` or `NO_BIOMETRICS_ENROLLED`** (from a prompt): Check if device has fingerprint sensor and it's enrolled
+- **Build errors**: Make sure `minSdkVersion` is 24 or higher (the library's default). The library adds the `androidx.biometric` dependency itself.
+- **Permission denied**: Check that the app's merged manifest has the `USE_FINGERPRINT` and `USE_BIOMETRIC` permissions. The `androidx.biometric` dependency adds both, so they are missing only when the app's own manifest removes them.
 - **Face unlock is not offered when signing**: Android only lets Class 3 (strong) biometrics or the device credential unlock a Keystore key, and a `BiometricPrompt` carrying a `CryptoObject` rejects Class 2 (weak) biometrics. Camera-based face unlock is Class 2 on most phones, so `signWithOptions()` cannot use it, whatever `biometricStrength` you pass. The prompt offers the Class 3 biometrics enrolled on the phone (fingerprint, iris, or Class 3 face) and, when the key allows it, the device credential. See [`signWithOptions()`](./api/key-integrity.md#signwithoptions) for the prompt-then-sign alternative.
 
 ### Native crash on 32-bit Android (armeabi-v7a) release builds
+
+Version 1.0 of the library requires React Native 0.81 or later, which the table below lists as not affected.
 
 If your app crashes on startup on 32-bit devices in release builds with a backtrace pointing at `JavaTurboModule::setEventEmitterCallback` / `NativeReactNativeBiometricsSpecJSI`, this is a React Native core bug ([facebook/react-native#51628](https://github.com/facebook/react-native/issues/51628)), not a bug in this library. RN used an unsafe variadic JNI call that misreads the stack on 32-bit ABIs; it is triggered by any TurboModule that declares an event emitter (this library's `onBiometricChange`). See [issue #89](https://github.com/sbaiahmed1/react-native-biometrics/issues/89) for the full analysis.
 
@@ -39,16 +41,21 @@ If your app crashes on startup on 32-bit devices in release builds with a backtr
 Enable debug mode to get detailed logs:
 
 ```typescript
-import ReactNativeBiometrics from '@sbaiahmed1/react-native-biometrics';
+import {
+  isSensorAvailable,
+  setDebugMode,
+} from '@sbaiahmed1/react-native-biometrics';
 
-// Enable debug logging
-await ReactNativeBiometrics.setDebugMode(true);
+if (__DEV__) {
+  // Enable debug logging
+  await setDebugMode(true);
 
-// Perform operations - check console for detailed logs
-const result = await ReactNativeBiometrics.isSensorAvailable();
+  // Perform operations - check console for detailed logs
+  const result = await isSensorAvailable();
 
-// Disable when done
-await ReactNativeBiometrics.setDebugMode(false);
+  // Disable when done
+  await setDebugMode(false);
+}
 ```
 
 ## Getting Help

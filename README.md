@@ -11,7 +11,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/iOS-Face%20ID%20%7C%20Touch%20ID-blue?style=for-the-badge&logo=apple" alt="iOS Support" />
+    <img src="https://img.shields.io/badge/iOS-Face%20ID%20%7C%20Touch%20ID%20%7C%20Optic%20ID-blue?style=for-the-badge&logo=apple" alt="iOS Support" />
     <img src="https://img.shields.io/badge/Android-Fingerprint%20%7C%20Face-green?style=for-the-badge&logo=android" alt="Android Support" />
     <img src="https://img.shields.io/badge/New%20Architecture-Ready-purple?style=for-the-badge" alt="New Architecture" />
   </p>
@@ -57,7 +57,7 @@ npm install @sbaiahmed1/react-native-biometrics
 yarn add @sbaiahmed1/react-native-biometrics
 ```
 
-Then follow the [installation guide](https://sbaiahmed1.github.io/react-native-biometrics/docs/getting-started/installation) for the Expo config plugin or the manual iOS and Android permissions.
+Then follow the [installation guide](https://sbaiahmed1.github.io/react-native-biometrics/docs/getting-started/installation) for the Expo config plugin or the manual iOS and Android setup.
 
 ## 📖 Usage
 
@@ -74,8 +74,15 @@ async function authenticate(): Promise<boolean> {
     return false;
   }
 
-  const result = await simplePrompt('Please authenticate to continue');
-  return result.success;
+  try {
+    // The promise rejects when authentication fails or the user cancels.
+    await simplePrompt('Please authenticate to continue');
+    return true;
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    console.log('Authentication failed or cancelled:', code);
+    return false;
+  }
 }
 ```
 

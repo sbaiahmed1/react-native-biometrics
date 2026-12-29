@@ -10,7 +10,7 @@ const validateKeyIntegrity = (keyAlias?: string): Promise<KeyIntegrityResult> =>
 };
 ```
 
-Performs comprehensive validation of key integrity including format checks, accessibility tests, signature validation, and hardware backing verification. On Android API 31+, the result also reports `strongBoxBacked` in `integrityChecks` when the backing type can be distinguished.
+Looks up the key, reports in `integrityChecks.hardwareBacked` whether it is hardware-backed, makes a test signature with it and verifies that signature with the public key. `signatureTestPassed` and `valid` are `true` only when the test signature verifies, so treat the key as valid only when `valid` is `true`. On Android, the result also reports `strongBoxBacked` in `integrityChecks` when the backing type can be distinguished, which is always the case on API 31 and later. iOS does not return `strongBoxBacked`.
 
 If the key requires authentication, the signature test shows a prompt first. On Android, it can show a second prompt when Keystore discards the signing operation, as described under `signWithOptions()` below. If that attempt fails too, `signatureTestPassed` is `false`.
 
@@ -30,17 +30,17 @@ const verifyKeySignature = (
 
 Generates a cryptographic signature for the provided data using the specified key.
 
-- `data`: The data to be signed.
-- `keyAlias` (optional): The alias of the key to use for signing.
+- `keyAlias`: The alias of the key to use for signing. It is the first argument. Pass `''` to use the default alias.
+- `data`: The data to be signed. It is the second argument.
 - `promptTitle` (optional): Title text displayed in the signature prompt dialog.
 - `promptSubtitle` (optional): Subtitle text providing additional context in the prompt dialog (Android only).
-- `cancelButtonText` (optional): Text for the cancel button in the prompt dialog (Android only).
-- `returnAuthType` (optional): When `true`, includes `authType` in the result indicating how the user authenticated.
+- `cancelButtonText` (optional): Text for the cancel button in the prompt dialog. On iOS, it is applied only when `promptTitle` is also passed. On Android, it is ignored when the prompt offers the device credential.
+- `returnAuthType` (optional): When `true`, includes `authType` in the result. On Android, `authType` reports the method the user used. On iOS, it reports the biometric type of the device, not the method used.
 - Returns a `SignatureResult` with `success`, `signature`, `error`, `errorCode`, and optionally `authType` (when `returnAuthType` is `true`).
 
 ## `signWithOptions()`
 
-Signs data with advanced security controls, including the ability to disable device credential fallback.
+Signs data with advanced security controls, including the ability to disable device credential fallback on Android.
 
 ```typescript
 import { InputEncoding, BiometricStrength } from '@sbaiahmed1/react-native-biometrics';
@@ -51,7 +51,7 @@ type SignatureOptions = {
   inputEncoding?: InputEncoding;          // Input encoding: InputEncoding.UTF8 (default) or InputEncoding.Base64
   promptTitle?: string;                   // Prompt title
   promptSubtitle?: string;                // Prompt subtitle (Android only)
-  cancelButtonText?: string;              // Cancel button text
+  cancelButtonText?: string;              // Cancel button text (iOS: only with promptTitle)
   biometricStrength?: BiometricStrength;  // Android only; no effect on the prompt (see below)
   disableDeviceFallback?: boolean;        // Prevent PIN/pattern fallback (Android only)
   returnAuthType?: boolean;               // Include authType in result (see AuthType enum)
@@ -66,24 +66,25 @@ type SignatureOptions = {
 
 **Android can show a second prompt.** Some devices, StrongBox phones in particular, discard the signing operation when the prompt is open too long, so signing fails even though the user authenticated. `signWithOptions` then shows the prompt once more, with the same title and subtitle, on a new signing operation. Canceling it returns `USER_CANCELED`. If Keystore discards the operation again, the result has `errorCode: 'SIGNATURE_OPERATION_EXPIRED'`. `verifyKeySignature()` behaves the same way.
 
-**Example - Requiring biometrics only (no PIN fallback):**
+**Example - Requiring biometrics only on Android (no PIN fallback):**
 
 ```javascript
-import { signWithOptions, BiometricStrength, InputEncoding } from '@sbaiahmed1/react-native-biometrics';
+import { signWithOptions } from '@sbaiahmed1/react-native-biometrics';
 
-// High-security signing - biometrics only, no PIN fallback
+// On Android, this signature accepts biometrics only, with no PIN fallback.
+// iOS ignores disableDeviceFallback. There, the key decides (see below).
 const result = await signWithOptions({
   keyAlias: 'transaction_key',
   data: JSON.stringify({ amount: 1000, recipient: 'user123' }),
   promptTitle: 'Authorize Transaction',
   promptSubtitle: 'Use biometrics to sign this transaction',
-  biometricStrength: BiometricStrength.Strong,
   disableDeviceFallback: true,  // Fail if biometrics unavailable
 });
 
 if (result.success) {
   console.log('Signature:', result.signature);
 } else if (result.errorCode === 'BIOMETRIC_NOT_AVAILABLE') {
+  // Only Android returns this code.
   console.log('Biometrics required but not available');
 }
 ```
@@ -94,6 +95,8 @@ if (result.success) {
 - Multi-factor authentication where biometric is the second factor
 - Operations requiring proof of physical presence
 - Security-critical actions that must not fall back to knowledge-based authentication
+
+`disableDeviceFallback` has an effect on Android only. On iOS, whether the passcode can unlock a key is fixed when the key is created, by `allowDeviceCredentials`. To require biometrics on both platforms, create the key without `allowDeviceCredentials`.
 
 **Using base64 input for WebAuthn/binary data:**
 
@@ -111,20 +114,22 @@ const result = await signWithOptions({
 });
 ```
 
-This avoids double-encoding issues when working with WebAuthn challenges or other binary data that's already base64-encoded.
+This avoids double-encoding issues when working with binary data that's already base64-encoded. `data` must be standard base64 with padding. A WebAuthn challenge usually arrives as base64url, so convert it to standard base64 first.
 
 ## `validateSignature()`
 
 ```typescript
 const validateSignature = (
-  keyAlias: string = '',   // pass '' to use the default (configured) alias
+  keyAlias: string,        // pass the alias the key was created with
   data: string,
   signature: string
 ): Promise<SignatureValidationResult> => {
 };
 ```
 
-Validates a signature against the original data using the public key.
+Checks a signature on the device with the public key stored under the alias. It reads `data` as UTF-8 and uses SHA-256, so it reports `valid: false` for a signature made with `inputEncoding: InputEncoding.Base64` or with a SHA-512 algorithm. A failure resolves with `valid: false` and an `error` message.
+
+Pass the alias explicitly. To check a key under the default alias, pass the value that `getDefaultKeyAlias()` returns.
 
 ## `sha256()`
 
@@ -164,7 +169,7 @@ const getKeyAttributes = (keyAlias?: string): Promise<KeyAttributesResult> => {
 };
 ```
 
-Retrieves detailed attributes and security properties of the specified key.
+Reads the attributes of the key under the alias, such as its algorithm and whether it requires user authentication. It never shows a prompt. To learn whether a key is hardware-backed, read `integrityChecks.hardwareBacked` from `validateKeyIntegrity()`.
 
 **Example:**
 
@@ -178,9 +183,9 @@ import {
 
 // Validate key integrity
 const integrityResult = await validateKeyIntegrity('my-key');
-console.log('Key valid:', integrityResult.valid);
+console.log('Key valid:', integrityResult.valid === true);
 console.log('Hardware backed:', integrityResult.integrityChecks.hardwareBacked);
-console.log('StrongBox backed:', integrityResult.integrityChecks.strongBoxBacked); // Android API 31+ only
+console.log('StrongBox backed:', integrityResult.integrityChecks.strongBoxBacked); // Android only
 
 // Generate and validate signature
 const data = 'Hello, secure world!';
@@ -193,8 +198,7 @@ if (signatureResult.success && signatureResult.signature) {
 // Get key attributes
 const attributes = await getKeyAttributes('my-key');
 if (attributes.exists) {
-  console.log('Algorithm:', attributes.attributes.algorithm);
-  console.log('Key size:', attributes.attributes.keySize);
-  console.log('Security level:', attributes.attributes.securityLevel);
+  console.log('Algorithm:', attributes.attributes?.algorithm ?? 'unknown');
+  console.log('Requires authentication:', attributes.attributes?.userAuthenticationRequired ?? 'unknown');
 }
 ```

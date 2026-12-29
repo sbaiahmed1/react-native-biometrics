@@ -11,6 +11,7 @@ import {
   getAllKeys,
   isSensorAvailable,
   authenticateWithOptions,
+  BiometricStrength,
 } from '@sbaiahmed1/react-native-biometrics';
 
 // Create biometric keys for secure operations
@@ -43,15 +44,11 @@ const createRSAKeys = async () => {
 // Delete biometric keys when no longer needed
 const deleteBiometricKeys = async () => {
   try {
-    const result = await deleteKeys();
-
-    if (result.success) {
-      console.log('✅ Keys deleted successfully');
-      // Clean up any stored references
-      await removePublicKeyFromServer();
-    } else {
-      console.log('❌ Failed to delete keys');
-    }
+    // The call also resolves when no key existed. A failed deletion rejects.
+    await deleteKeys();
+    console.log('✅ Keys deleted successfully');
+    // Clean up any stored references
+    await removePublicKeyFromServer();
   } catch (error) {
     console.error('💥 Failed to delete keys:', error);
   }
@@ -69,7 +66,7 @@ const getAllBiometricKeys = async () => {
       console.log(`🔑 Key ${index + 1}:`);
       console.log(`   Alias: ${key.alias}`);
       console.log(`   Public Key: ${key.publicKey.substring(0, 50)}...`);
-      // For metadata such as creation date, use getKeyAttributes(key.alias)
+      // For the algorithm and whether the key requires authentication, use getKeyAttributes(key.alias)
     });
 
     return result.keys;
@@ -83,8 +80,12 @@ const getAllBiometricKeys = async () => {
 const keyLifecycleExample = async () => {
   try {
     // 1. Check if biometrics are available
+    //    On Android, `available` can be true for a weak (Class 2) biometric, which cannot protect a key.
     const sensorInfo = await isSensorAvailable();
-    if (!sensorInfo.available) {
+    if (
+      !sensorInfo.available ||
+      sensorInfo.biometricStrength === BiometricStrength.Weak
+    ) {
       throw new Error('Biometric authentication not available');
     }
 
@@ -92,15 +93,13 @@ const keyLifecycleExample = async () => {
     const keyResult = await createKeys();
     console.log('🔐 Biometric keys created for user');
 
-    // 3. Perform authenticated operations
-    const authResult = await authenticateWithOptions({
+    // 3. Authenticate the user. The call rejects when authentication fails or the user cancels.
+    //    This prompt does not use the key from step 2. Call signWithOptions() to sign with the key.
+    await authenticateWithOptions({
       title: 'Verify Identity',
       subtitle: 'Authenticate to access secure features',
     });
-
-    if (authResult.success) {
-      console.log('🎉 User authenticated with biometric keys');
-    }
+    console.log('🎉 User authenticated');
 
     // 4. Clean up when user logs out
     // await deleteKeys();

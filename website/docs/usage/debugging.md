@@ -36,14 +36,14 @@ const getDiagnostics = async () => {
   }
 };
 
-// 🧪 Run comprehensive biometric functionality test
+// 🧪 Check whether biometric authentication can be used (no prompt is shown)
 const testBiometrics = async () => {
   try {
     console.log('🧪 Running biometric tests...');
     const testResult = await runBiometricTest();
 
     if (testResult.success) {
-      console.log('✅ All tests passed!');
+      console.log('✅ No errors reported');
     } else {
       console.log('❌ Test failures detected:');
       testResult.errors.forEach(error => console.log('  🚫', error));
@@ -71,20 +71,26 @@ const testBiometrics = async () => {
 
 // 🔧 Debug mode management
 const debugModeExample = async () => {
+  if (!__DEV__) {
+    // Debug mode also turns on native logs, so keep it out of release builds
+    return;
+  }
+
   try {
     // Enable debug logging
     await setDebugMode(true);
-    console.log('🐛 Debug mode enabled - all operations will be logged');
+    console.log('🐛 Debug mode enabled - library calls will be logged');
 
     // Perform some operations (they will now be logged)
     await isSensorAvailable();
     await simplePrompt('Debug test authentication');
-
-    // Disable debug logging
-    await setDebugMode(false);
-    console.log('🔇 Debug mode disabled');
   } catch (error) {
-    console.error('💥 Failed to manage debug mode:', error);
+    // simplePrompt() rejects when authentication fails or the user cancels
+    console.error('💥 Debug run failed:', error);
+  } finally {
+    // Disable debug logging. The device keeps the setting until this call.
+    await setDebugMode(false).catch(() => undefined);
+    console.log('🔇 Debug mode disabled');
   }
 };
 
@@ -92,13 +98,15 @@ const debugModeExample = async () => {
 const runDiagnosticWorkflow = async () => {
   console.log('🚀 Starting comprehensive biometric diagnostics...');
 
-  // 1. Enable debug mode
-  await setDebugMode(true);
+  // 1. Enable debug mode (development builds only)
+  if (__DEV__) {
+    await setDebugMode(true);
+  }
 
   // 2. Get device information
   const diagnostics = await getDiagnostics();
 
-  // 3. Run functionality tests
+  // 3. Run the availability checks
   const testResults = await testBiometrics();
 
   // 4. Generate report
@@ -107,7 +115,7 @@ const runDiagnosticWorkflow = async () => {
     device: diagnostics,
     tests: testResults,
     summary: {
-      isFullyFunctional: testResults?.success || false,
+      biometricsUsable: testResults?.results.sensorAvailable || false,
       criticalIssues: testResults?.errors?.length || 0,
       warnings: testResults?.warnings?.length || 0,
     }

@@ -18,15 +18,17 @@ type BiometricSensorInfo = {
   isDeviceSecure: boolean;   // Whether the device has a passcode/PIN/password set
   error?: string;            // Error message if not available
   errorCode?: string;        // Error code if not available (platform-specific)
-  fallbackUsed?: boolean;
-  biometricStrength?: BiometricStrength;
+  fallbackUsed?: boolean;    // Set on Android when the library used weak biometrics because strong ones could not be used
+  biometricStrength?: BiometricStrength;  // Android only: the biometric class that can be used, set when available is true
 }
 ```
 
 **Platform Notes:**
 
 - `biometricStrength` is Android-only; iOS ignores it
+- On Android, a check for `BiometricStrength.Strong` also resolves with `available: true` when only weak biometrics can be used. The `biometricStrength` field of the result says which class can be used
 - Android reports `'Biometrics'` for available sensors; `'FaceID'`/`'TouchID'`/`'OpticID'` are iOS values
+- When biometrics can't be used, iOS reports `'None'` and Android leaves `biometryType` out. `isSensorAvailable()` does not report `'Unknown'` on either platform
 - The `BiometryType` type and the `BiometryTypes` constants (`BiometryTypes.FaceID`, …) are exported for comparisons
 - `errorCode` is available on both iOS and Android platforms
 - iOS returns error codes like `"BIOMETRY_NOT_AVAILABLE"`, `"BIOMETRY_NOT_ENROLLED"`, etc. (see [Error Codes](./error-codes.md))
@@ -35,7 +37,7 @@ type BiometricSensorInfo = {
 
 ## `simplePrompt()`
 
-Performs basic biometric authentication with a custom message.
+Shows a biometric prompt with a custom message. On iOS, only a biometric passes. On Android, when no biometric of the requested strength can be used, the prompt asks for the device PIN, pattern or password instead. To accept only a biometric on both platforms, call `authenticateWithOptions()` and leave `allowDeviceCredentials` at `false`.
 
 ```typescript
 const simplePrompt = (
@@ -50,7 +52,7 @@ const simplePrompt = (
 - `promptMessage` (string): Message to display to the user
 - `options.biometricStrength` (optional, Android only): `BiometricStrength.Strong` or `BiometricStrength.Weak`
 
-**Returns:** `Promise<BiometricAuthResult>` — check `result.success` for the outcome
+**Returns:** `Promise<BiometricAuthResult>`. The promise resolves with `success: true`. It rejects when authentication fails or the user cancels, and `error.code` holds the reason (see [Error Codes](./error-codes.md)).
 
 ## `authenticateWithOptions()`
 
@@ -61,22 +63,35 @@ const authenticateWithOptions = (options: BiometricAuthOptions): Promise<Biometr
 };
 
 type BiometricAuthOptions = {
-  title?: string;                    // Dialog title
+  title?: string;                    // Dialog title. iOS joins title, subtitle and description into one prompt text
   subtitle?: string;                 // Dialog subtitle
   description?: string;              // Additional description
-  cancelLabel?: string;              // Cancel button text
-  fallbackLabel?: string;            // Fallback button text
+  cancelLabel?: string;              // Cancel button text. Android does not show it when device credentials are allowed
+  fallbackLabel?: string;            // Fallback button text (iOS only)
   allowDeviceCredentials?: boolean;  // Allow PIN/password fallback
-  disableDeviceFallback?: boolean;   // Disable fallback options
+  disableDeviceFallback?: boolean;   // Android: the prompt accepts biometrics only, even when allowDeviceCredentials is true. iOS: only hides the fallback button
   biometricStrength?: BiometricStrength;  // Android only
-  returnAuthType?: boolean;          // Include authType in result (see AuthType enum)
+  returnAuthType?: boolean;          // Include authType in result (see AuthType below)
 }
 
 type BiometricAuthResult = {
-  success: boolean;          // Authentication result
-  error?: string;            // Error message if failed
-  errorCode?: string;        // Error code if failed
-  fallbackUsed?: boolean;    // Whether a fallback method was used
-  authType?: AuthType;       // How the user authenticated (only when returnAuthType is true)
+  success: boolean;          // Always true. A failure or a cancel rejects the promise
+  error?: string;            // Never set. Read error.message from the rejection
+  errorCode?: string;        // Never set. Read error.code from the rejection
+  fallbackUsed?: boolean;    // Set on Android when the library used weak biometrics because strong ones could not be used
+  biometricStrength?: BiometricStrength;  // Android only, from authenticateWithOptions(): the biometric class that could be used. Neither Strong nor Weak when no biometric could be used
+  authType?: AuthType;       // Only when returnAuthType is true. Android: the method the user used. iOS: the biometric type of the device, not the method used
+}
+
+enum AuthType {
+  Unknown = -1,           // Android: the system did not report the method
+  None = 0,
+  DeviceCredentials = 1,  // Android: PIN, pattern or password. iOS: the device reports no biometric sensor, or, when signing, no biometric can be used
+  Biometrics = 2,         // Android: a biometric
+  FaceID = 3,             // iOS
+  TouchID = 4,            // iOS
+  OpticID = 5,            // iOS
 }
 ```
+
+**Returns:** `Promise<BiometricAuthResult>`. The promise resolves with `success: true`. It rejects when authentication fails or the user cancels, and `error.code` holds the reason (see [Error Codes](./error-codes.md)).
