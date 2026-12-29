@@ -18,6 +18,9 @@ guard a.count == 9 || a.count == 10, let fps = Double(a[3]), let width = Int(a[4
   fps > 0, width > 0, width <= 16_384, start >= 0, end > start, cropTop >= 0, cropBottom >= 0,
   cropTop + cropBottom < 1, shift >= 0
 else { fail("usage: gif <in.mp4> <out.gif> <fps> <width> <start> <end> <cropTop 0-1> <cropBottom 0-1> [shift]") }
+// Above 50 frames a second a delay is under 2 hundredths of a second, which
+// browsers play as 10. The GIF would then run several times too slowly.
+guard fps <= 50 else { fail("\(fps) frames a second is too fast for a GIF: it takes up to 50") }
 let asset = AVURLAsset(url: URL(fileURLWithPath: a[1]))
 let gen = AVAssetImageGenerator(asset: asset)
 gen.appliesPreferredTrackTransform = true
