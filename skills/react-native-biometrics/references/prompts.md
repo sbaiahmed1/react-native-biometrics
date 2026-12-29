@@ -48,7 +48,7 @@ Both functions reject on every failure. See [errors.md](errors.md).
 |---|---|---|
 | `title` | First line of the reason text. Default "Biometric Authentication". | Dialog title. Same default. |
 | `subtitle`, `description` | Added to the reason text on new lines | Dialog subtitle (default "Please verify your identity") and description |
-| `cancelLabel` | Cancel button. A tap rejects with `USER_CANCEL`, whatever the label says. | Cancel button. A tap rejects with `USER_CANCELED`, whatever the label says. Ignored when device credentials are allowed, because Android then supplies its own. |
+| `cancelLabel` | Cancel button. A tap rejects with `USER_CANCEL`, whatever the label says. | Cancel button. A tap rejects with `USER_CANCELED`, whatever the label says. Ignored when device credentials are allowed and `disableDeviceFallback` is not set, because Android then supplies its own. |
 | `fallbackLabel` | Title of the fallback button | Ignored |
 | `allowDeviceCredentials` (default `false`) | `true` lets the passcode stand in | `true` lets the PIN, pattern or password stand in |
 | `disableDeviceFallback` | Only hides the fallback button | With `allowDeviceCredentials: true`, turns the credential off again |
