@@ -120,7 +120,7 @@ export function biometricFailure(errorOrCode: unknown): BiometricFailure {
 | `lockout` | Offer the alternative. On Android `BIOMETRIC_LOCKOUT` clears by itself after a while, and `BIOMETRIC_LOCKOUT_PERMANENT` clears when the user unlocks the device with their PIN, pattern or password. On iOS `BIOMETRY_LOCKOUT` clears when the user enters the passcode. |
 | `not-enrolled` | Offer the alternative, and optionally a route to the system settings. |
 | `no-passcode` | Explain that the device needs a screen lock before biometrics can be used. |
-| `unavailable` | Hide the biometric option. On iOS this is also what a user sees after declining the Face ID permission; `Linking.openSettings()` takes them to the switch. From an iOS prompt it can also mean nothing enrolled or a lockout, and from Android signing it can mean nothing enrolled. Call `isSensorAvailable()` for the reason. |
+| `unavailable` | Hide the biometric option. On iOS this is also what a user sees after declining the Face ID permission; `Linking.openSettings()` takes them to the switch. From an iOS prompt it can also mean nothing enrolled or a lockout, and from Android signing it can mean nothing enrolled. Call `isSensorAvailable()` for the reason. On Android that call does not explain every signing failure: with only weak biometrics set up it answers `available: true` with `biometricStrength: 'weak'`, and those cannot unlock a key. A key created with `allowDeviceCredentials: true` can still sign there with the device credential, as long as `disableDeviceFallback` is not set for that signature. |
 | `not-linked` | A build problem, not a user problem. Log it loudly in development. |
 | `failed` | A neutral "could not confirm, try again". |
 
