@@ -567,9 +567,9 @@ export type BiometricSensorInfo = {
   error?: string;
   errorCode?: string;
   /**
-   * Android only. Present when strong biometrics could not be used and weak
-   * ones could. At run time the value is the string 'weak', not `true`, so
-   * test it for truthiness.
+   * Android only, from isSensorAvailable(). Present when strong biometrics
+   * could not be used and weak ones could. At run time the value is the string
+   * 'weak', not `true`, so test it for truthiness.
    */
   fallbackUsed?: boolean;
   biometricStrength?: BiometricStrength;
@@ -601,9 +601,10 @@ export type BiometricAuthResult = {
   /** Not set: a failure rejects the promise, and `error.code` has the code. */
   errorCode?: string;
   /**
-   * Android only. Present when strong biometrics could not be used and weak
-   * ones could. At run time the value is the string 'weak', not `true`, so
-   * test it for truthiness.
+   * Android only, from authenticateWithOptions(). Present when strong
+   * biometrics could not be used and weak ones could. At run time the value is
+   * the string 'weak', not `true`, so test it for truthiness. simplePrompt()
+   * never sets it, so its absence there says nothing about the biometric.
    */
   fallbackUsed?: boolean;
   /**
@@ -632,10 +633,10 @@ export type CreateKeysOptions = {
    * When true (default), using the private key requires user authentication —
    * the existing biometric-gated behavior. When false, the key is created
    * without any user-authentication requirement so {@link sign} works without
-   * a prompt. The library has no function that returns a private key. The key
-   * is hardware-backed where the device supports it (on Android, StrongBox or
-   * the device's default Keystore; on an iOS device, the Secure Enclave for EC
-   * keys; iOS RSA keys reside in the regular Keychain).
+   * a prompt. The library has no function that returns a private key. Whether
+   * the key is hardware-backed depends on the device and the key type, as for
+   * a key that requires authentication. validateKeyIntegrity() reports it in
+   * integrityChecks.hardwareBacked.
    */
   requireAuthentication?: boolean;
   /**
