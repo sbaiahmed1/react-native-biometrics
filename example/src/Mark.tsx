@@ -137,6 +137,7 @@ export function Sensor({
   disabled?: boolean;
 }) {
   const theme = useTheme();
+  const reduced = useReducedMotion();
   const scale = useRef(new Animated.Value(1)).current;
 
   const disc = (
@@ -161,7 +162,13 @@ export function Sensor({
     </Animated.View>
   );
 
-  if (!onPress) return <View accessibilityLabel={label}>{disc}</View>;
+  if (!onPress) {
+    return (
+      <View accessible accessibilityRole="image" accessibilityLabel={label}>
+        {disc}
+      </View>
+    );
+  }
 
   return (
     <Pressable
@@ -170,22 +177,26 @@ export function Sensor({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ busy: scanning, disabled }}
-      onPressIn={() =>
+      // With reduced motion the press dims the disc and does not move it.
+      style={({ pressed }) => (reduced && pressed ? styles.pressed : null)}
+      onPressIn={() => {
+        if (reduced) return;
         Animated.timing(scale, {
           toValue: 0.96,
           duration: motion.press,
           useNativeDriver: true,
-        }).start()
-      }
-      onPressOut={() =>
+        }).start();
+      }}
+      onPressOut={() => {
+        if (reduced) return;
         Animated.spring(scale, {
           toValue: 1,
           stiffness: 260,
           damping: 18,
           mass: 1,
           useNativeDriver: true,
-        }).start()
-      }
+        }).start();
+      }}
     >
       {disc}
     </Pressable>
@@ -194,4 +205,5 @@ export function Sensor({
 
 const styles = StyleSheet.create({
   disc: { alignItems: 'center', justifyContent: 'center' },
+  pressed: { opacity: 0.8 },
 });

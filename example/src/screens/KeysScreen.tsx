@@ -78,6 +78,8 @@ export default function KeysScreen({
   const [keyType, setKeyType] = useState<KeyType>('ec256');
   const [payload, setPayload] = useState('Hello, secure world!');
   const [aliases, setAliases] = useState<string[] | null>(null);
+  // How many of the aliases asked about could not be read.
+  const [unread, setUnread] = useState(0);
   const [cardKey, setCardKey] = useState<CardKey>({
     alias: '',
     state: 'absent',
@@ -88,8 +90,12 @@ export default function KeysScreen({
     value: string;
     algorithm: SignatureAlgorithm;
   } | null>(null);
-  // Counts the reads of the card, so an answer that comes late is dropped.
+  // Counts the reads of the card and of the keys, so an answer that comes
+  // late is dropped.
   const reads = useRef(0);
+  const scans = useRef(0);
+  // The aliases a key was made or deleted under since the app opened.
+  const used = useRef(new Set<string>());
 
   const typed = aliasInput.trim();
   const alias = typed || defaultAlias;
@@ -98,7 +104,7 @@ export default function KeysScreen({
    * Reads what the card shows about one alias. None of these calls prompts,
    * so it is safe to run while the alias is being typed.
    */
-  const readCard = useCallback(async (forAlias?: string) => {
+  const readCard = useCallback(async (forAlias?: string, changed = false) => {
     const read = ++reads.current;
     const fallback = await getDefaultKeyAlias();
     const current = forAlias || fallback;
@@ -125,9 +131,12 @@ export default function KeysScreen({
     setCardKey((previous) => ({
       alias: current,
       state: present ? 'present' : found.error ? 'unknown' : 'absent',
-      // A validity that can't be read keeps what was known for this alias.
+      // A validity that can't be read keeps what was known for this alias,
+      // unless the key under it was just made or deleted: what was known
+      // then belongs to the key that is gone.
       usable:
-        usable ?? (previous.alias === current ? previous.usable : undefined),
+        usable ??
+        (!changed && previous.alias === current ? previous.usable : undefined),
       algorithm: found.attributes?.algorithm,
       keySize: found.attributes?.keySize,
       needsAuth: found.attributes?.userAuthenticationRequired,
@@ -137,18 +146,34 @@ export default function KeysScreen({
   /**
    * Finds which of this example's keys exist. getAllKeys() lists the keys
    * under one alias only, so the aliases the example uses are asked one by
-   * one: the default alias, the one typed in Setup, and the two of the last
+   * one: the default alias, the one typed in Setup, every alias a key was
+   * made or deleted under since the app opened, and the two of the last
    * group.
    */
   const readKeys = useCallback(async (extra?: string) => {
+    const scan = ++scans.current;
     const fallback = await getDefaultKeyAlias();
     const candidates = [
-      ...new Set([fallback, extra, NO_AUTH_KEY, BIOMETRIC_KEY]),
+      ...new Set([
+        fallback,
+        extra,
+        ...used.current,
+        NO_AUTH_KEY,
+        BIOMETRIC_KEY,
+      ]),
     ].filter((item): item is string => Boolean(item));
+    // An alias that can't be read is not an alias without a key.
     const found = await Promise.all(
-      candidates.map((item) => keyExists(item).catch(() => false))
+      candidates.map((item) =>
+        keyExists(item).then(
+          (exists) => exists,
+          () => undefined
+        )
+      )
     );
-    setAliases(candidates.filter((_, index) => found[index]));
+    if (scan !== scans.current) return;
+    setAliases(candidates.filter((_, index) => found[index] === true));
+    setUnread(found.filter((exists) => exists === undefined).length);
   }, []);
 
   /**
@@ -157,10 +182,11 @@ export default function KeysScreen({
    * failure, so each one keeps its own error.
    */
   const refresh = useCallback(
-    async (forAlias?: string) => {
+    async (forAlias?: string, changed = false) => {
+      if (changed && forAlias) used.current.add(forAlias);
       await Promise.all([
         readKeys(forAlias).catch(() => undefined),
-        readCard(forAlias).catch(() => undefined),
+        readCard(forAlias, changed).catch(() => undefined),
       ]);
     },
     [readCard, readKeys]
@@ -183,7 +209,7 @@ export default function KeysScreen({
     run('createKeys()', async () => {
       const result = await createKeys(alias, keyType);
       signature.current = '';
-      await refresh(alias);
+      await refresh(alias, true);
       return {
         title: `${keyType.toUpperCase()} key pair created`,
         data: result,
@@ -355,7 +381,7 @@ export default function KeysScreen({
             run('deleteKeys()', async () => {
               const result = await deleteKeys(alias);
               signature.current = '';
-              await refresh(alias);
+              await refresh(alias, true);
               return {
                 ok: result.success,
                 title: result.success ? 'Key pair deleted' : 'Nothing deleted',
@@ -411,6 +437,11 @@ export default function KeysScreen({
             : [
                 { fact: plural(aliases.length, 'key') },
                 ' of this example on the device.',
+                unread === 0
+                  ? ''
+                  : unread === 1
+                    ? ' One alias could not be read.'
+                    : ` ${unread} aliases could not be read.`,
               ]
         }
       />
@@ -454,7 +485,9 @@ export default function KeysScreen({
                 keyType: 'rsa2048',
                 requireAuthentication: false,
               });
-              await refresh(alias);
+              // A signature of the key that was replaced is of no use now.
+              noAuthSignature.current = null;
+              await refresh(alias, alias === NO_AUTH_KEY);
               return { title: 'RSA key created, no prompt', data: result };
             })
           }
@@ -556,7 +589,7 @@ export default function KeysScreen({
               const refused =
                 !result.success &&
                 result.errorCode === 'KEY_REQUIRES_AUTHENTICATION';
-              await refresh(alias);
+              await refresh(alias, alias === BIOMETRIC_KEY);
               return {
                 ok: refused,
                 title: refused ? 'Refused, as expected' : 'Unexpected result',
@@ -574,7 +607,10 @@ export default function KeysScreen({
               await deleteKeys(NO_AUTH_KEY);
               await deleteKeys(BIOMETRIC_KEY);
               noAuthSignature.current = null;
-              await refresh(alias);
+              await refresh(
+                alias,
+                alias === NO_AUTH_KEY || alias === BIOMETRIC_KEY
+              );
               return { title: 'Example keys deleted' };
             })
           }

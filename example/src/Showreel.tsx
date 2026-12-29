@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Platform,
   StatusBar,
   StyleSheet,
   Text,
@@ -56,7 +55,8 @@ const biometryName = (biometry?: string) => {
   if (biometry === 'FaceID') return 'Face ID';
   if (biometry === 'TouchID') return 'Touch ID';
   if (biometry === 'OpticID') return 'Optic ID';
-  return Platform.OS === 'android' ? 'Fingerprint' : 'Biometrics';
+  // Android does not say whether the sensor reads a finger or a face.
+  return 'Biometrics';
 };
 
 const codeOf = (error: unknown) =>
@@ -99,8 +99,14 @@ const stepsOf = (take: Take): Step[] => [
           detail: result.success ? 'success: true' : result.errorCode,
         };
       } catch (error) {
-        // A cancelled prompt rejects.
-        return { ok: false, title: 'Cancelled', detail: codeOf(error) };
+        // A cancelled prompt rejects, and so does a lockout or another
+        // failure. Only the first one is "Cancelled".
+        const code = codeOf(error);
+        return {
+          ok: false,
+          title: code.includes('CANCEL') ? 'Cancelled' : 'Not authenticated',
+          detail: code,
+        };
       }
     },
   },
