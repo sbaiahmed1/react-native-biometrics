@@ -30,8 +30,17 @@ const plural = (count: number, word: string) =>
  * reading of it: what a field means on iOS and on Android is the library's
  * to say.
  */
-const raw = (value: unknown) =>
-  Array.isArray(value) ? list(value.map(String)) : String(value);
+const raw = (value: unknown): string =>
+  Array.isArray(value)
+    ? list(value.map(String))
+    : value !== null && typeof value === 'object'
+      ? // A field that holds fields of its own, each under its own name.
+        list(
+          Object.entries(value)
+            .sort(([one], [other]) => one.localeCompare(other))
+            .map(([key, inner]) => `${key}: ${raw(inner)}`)
+        )
+      : String(value);
 
 /** The fields of the integrity result, in the order they are shown. */
 const INTEGRITY: (keyof DeviceIntegrityResult)[] = [
@@ -40,6 +49,7 @@ const INTEGRITY: (keyof DeviceIntegrityResult)[] = [
   'isRooted',
   'isJailbroken',
   'hasRuntimeHooks',
+  'runtimeHookDetails',
   'isDebuggerAttached',
   'isKeyguardSecure',
   'hasSecureHardware',
