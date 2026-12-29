@@ -197,13 +197,13 @@ Run one of these commands in your app's folder. The first installs the skill fro
 npx skills add sbaiahmed1/react-native-biometrics
 ```
 
-The second links the copy inside the installed package. That copy updates with the package:
+The second links the copy inside the installed package, so the skill updates when you upgrade the package:
 
 ```bash
 npx skills sync
 ```
 
-Each command finds the coding agents you use, or asks which ones to install for. To name one, add `-a`, for example `-a claude-code`. After `skills add`, run `npx skills update` to get a newer version of the skill.
+Each command finds the coding agents you use, or asks which ones to install for. To name one, add `-a`, for example `-a claude-code`. After `skills add`, run `npx skills update` to get a newer version of the skill. With `--copy`, `skills sync` copies the skill and does not link it, so run it again after each upgrade of the package.
 
 ### Use the skill
 
