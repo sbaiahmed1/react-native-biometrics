@@ -22,7 +22,7 @@ Source: `example/src/screens/KeysScreen.tsx`
 
 - Creates, replaces, lists and deletes EC256 and RSA2048 key pairs under an alias.
 - Signs a payload after a biometric check and validates the signature.
-- Checks key integrity and reads key attributes.
+- Checks key integrity, reads key attributes, and checks whether a key is still usable with `isKeyValid()`.
 - Creates a key with `requireAuthentication: false` and signs with `sign()` without a prompt.
 
 ### Changes

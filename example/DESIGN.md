@@ -11,7 +11,7 @@ The example app of `@sbaiahmed1/react-native-biometrics`. Developers open it to 
 - Features that exist:
   - Sensor: `isSensorAvailable()`, with strong or weak biometrics.
   - Prompts: `simplePrompt()` and `authenticateWithOptions()`, with a passcode fallback, strong or weak biometrics.
-  - Keys: `createKeys()`, `createKeysWithOptions()`, `deleteKeys()`, `getAllKeys()`, `keyExists()`, `getPublicKey()`, `getKeyAttributes()`, `validateKeyIntegrity()`, `configureKeyAlias()`, `getDefaultKeyAlias()`.
+  - Keys: `createKeys()`, `createKeysWithOptions()`, `deleteKeys()`, `getAllKeys()`, `keyExists()`, `getPublicKey()`, `getKeyAttributes()`, `validateKeyIntegrity()`, `isKeyValid()`, `configureKeyAlias()`, `getDefaultKeyAlias()`.
   - Signatures: `verifyKeySignature()`, `signWithOptions()`, `sign()` without a prompt, `validateSignature()`.
   - Changes: `startBiometricChangeDetection()`, `stopBiometricChangeDetection()`, `subscribeToBiometricChanges()`, `unsubscribeFromBiometricChanges()`.
   - Debug: `getDiagnosticInfo()`, `runBiometricTest()`, `getDeviceIntegrityStatus()`, `setDebugMode()`, `configureLogger()`, `logger`.
