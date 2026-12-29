@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { AppState, Platform, StyleSheet, View } from 'react-native';
 import {
   configureKeyAlias,
   createKeys,
@@ -74,6 +74,18 @@ const scanAlias = (item: string) =>
     (read) => (read.exists ? true : read.error ? undefined : false),
     () => undefined
   );
+
+/**
+ * The title for a signature check. A result with an error is of a check
+ * that the library could not make, or that did not verify: the error says
+ * which. Only a result without one says the signature is invalid.
+ */
+const signatureTitle = (result: { valid: boolean; error?: string }) =>
+  result.valid
+    ? 'Signature is valid'
+    : result.error
+      ? 'Signature not verified'
+      : 'Signature is invalid';
 
 const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -247,6 +259,16 @@ export default function KeysScreen({
     }
   };
 
+  // A key can change while the app is away: on Android a new fingerprint
+  // invalidates a biometric key. So the card and the tags are read again
+  // when the app comes back.
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh(typedNow.current);
+    });
+    return () => listener.remove();
+  }, [refresh]);
+
   const create = () =>
     onAlias('createKeys()', async () => {
       // Creating replaces the key under the alias. So the card has to be
@@ -256,14 +278,34 @@ export default function KeysScreen({
         await readCard(alias);
         return {
           ok: false,
-          title: 'Read the key first',
-          data: { hint: 'The key under this alias was not read yet' },
+          title: 'The key was read again',
+          data: {
+            hint: 'Nothing was created. Creating replaces the key under the alias, so that key has to be read first',
+          },
         };
       }
       const result = await changing([alias], () => createKeys(alias, keyType));
       return {
         title: `${keyType.toUpperCase()} key pair created`,
         data: result,
+      };
+    });
+
+  // The row "Read key attributes", and the card's action when the key could
+  // not be read. It reads the card again too, so the two agree.
+  const readAttributes = () =>
+    onAlias('getKeyAttributes()', async () => {
+      const result = await getKeyAttributes(alias);
+      await readCard(alias);
+      return {
+        ok: result.exists,
+        // A read that failed is not a missing key.
+        title: result.exists
+          ? 'Key attributes'
+          : result.error
+            ? 'The key could not be read'
+            : 'No key with this alias',
+        data: result.attributes ?? result,
       };
     });
 
@@ -276,6 +318,9 @@ export default function KeysScreen({
         result.success && result.signature
           ? { alias, payload, value: result.signature }
           : null;
+      // A key that no longer signs may have been invalidated, so the card
+      // is read again and does not go on saying "ready".
+      if (!result.success) await readCard(alias);
       return {
         ok: result.success,
         title: result.success ? 'Payload signed' : 'Not signed',
@@ -283,7 +328,16 @@ export default function KeysScreen({
       };
     });
 
-  const working = busy === 'createKeys()' || busy === 'verifyKeySignature()';
+  // Whether the key asks before it signs: true, false, or undefined when
+  // that is not known. Android answers false also when it could not find
+  // out, so there a false is no answer.
+  const asksFirst =
+    cardKey.needsAuth === true
+      ? true
+      : cardKey.needsAuth === false && Platform.OS === 'ios'
+        ? false
+        : undefined;
+
   // The card speaks for the selected alias only once it was read for it.
   // Until the default alias is known there is no alias to speak for, so
   // the card is not read yet and its action stays off.
@@ -296,6 +350,7 @@ export default function KeysScreen({
         word: 'Reading',
         caption: 'Reading the key under this alias.',
         action: 'Reading the key',
+        api: undefined,
         onPress: undefined,
       }
     : cardKey.state === 'unknown'
@@ -304,9 +359,8 @@ export default function KeysScreen({
           caption:
             'The key under this alias could not be read. Read it again before you create one: creating a key replaces the one that is there.',
           action: 'Read the key again',
-          onPress: () => {
-            readCard(typed).catch(() => undefined);
-          },
+          api: 'getKeyAttributes()',
+          onPress: readAttributes,
         }
       : invalidated
         ? {
@@ -314,16 +368,20 @@ export default function KeysScreen({
             caption:
               'The system invalidated this key, so it can no longer sign. Create it again.',
             action: 'Replace the key pair',
+            api: 'createKeys()',
             onPress: create,
           }
         : present
           ? {
               word: keyName(cardKey),
               caption:
-                cardKey.needsAuth === false
+                asksFirst === false
                   ? 'This key signs without a prompt. The library never hands out the private key.'
-                  : 'The library never hands out the private key. It signs after a biometric check.',
+                  : asksFirst
+                    ? 'The library never hands out the private key. It signs after a biometric check.'
+                    : 'The library never hands out the private key. Whether this key asks before it signs could not be read.',
               action: 'Sign the payload',
+              api: 'verifyKeySignature()',
               onPress: signPayload,
             }
           : {
@@ -331,6 +389,7 @@ export default function KeysScreen({
               caption:
                 'Create a key pair. The private key never leaves the device.',
               action: 'Create a key pair',
+              api: 'createKeys()',
               onPress: create,
             };
 
@@ -352,7 +411,9 @@ export default function KeysScreen({
           on="accent"
           title={card.action}
           onPress={card.onPress ?? (() => undefined)}
-          running={working}
+          // The pill spins for its own call only: a row can replace the
+          // key while the pill says "Sign the payload".
+          running={card.api !== undefined && busy === card.api}
           disabled={busy !== null || !card.onPress}
         />
       </Card>
@@ -374,9 +435,7 @@ export default function KeysScreen({
               );
               return {
                 ok: result.valid,
-                title: result.valid
-                  ? 'Signature is valid'
-                  : 'Signature is invalid',
+                title: signatureTitle(result),
                 data: result,
               };
             })
@@ -395,15 +454,22 @@ export default function KeysScreen({
                 result.valid || result.keyExists
                   ? true
                   : await scanAlias(alias);
+              // What the check found may differ from what the card says.
+              await readCard(alias);
               return {
                 ok: result.valid,
+                // A result with an error is of a check that did not run to
+                // its end: its prompt was cancelled, or the key could not
+                // be used. That is not a key that failed the check.
                 title: result.valid
                   ? 'Key is intact'
-                  : there === true
-                    ? 'Key failed the check'
-                    : there === false
-                      ? 'No key with this alias'
-                      : 'The key could not be read',
+                  : there === false
+                    ? 'No key with this alias'
+                    : there === undefined
+                      ? 'The key could not be read'
+                      : result.error
+                        ? 'The check did not finish'
+                        : 'Key failed the check',
                 data: result,
               };
             })
@@ -427,29 +493,17 @@ export default function KeysScreen({
         <Row
           title="Read key attributes"
           api="getKeyAttributes()"
-          onPress={() =>
-            onAlias('getKeyAttributes()', async () => {
-              const result = await getKeyAttributes(alias);
-              return {
-                ok: result.exists,
-                // A read that failed is not a missing key.
-                title: result.exists
-                  ? 'Key attributes'
-                  : result.error
-                    ? 'The key could not be read'
-                    : 'No key with this alias',
-                data: result.attributes ?? result,
-              };
-            })
-          }
+          onPress={readAttributes}
         />
         <Row
           title={
             !read
               ? 'Reading the key'
-              : present
-                ? 'Replace the key pair'
-                : 'Create a key pair'
+              : cardKey.state === 'unknown'
+                ? 'Read the key again'
+                : present
+                  ? 'Replace the key pair'
+                  : 'Create a key pair'
           }
           api="createKeys()"
           onPress={create}
@@ -534,7 +588,7 @@ export default function KeysScreen({
             ? ['Reading the keys.']
             : [
                 { fact: plural(aliases.length, 'key') },
-                ' of this example on the device.',
+                ' found under the aliases this example checks.',
                 unread === 0
                   ? ''
                   : unread === 1
@@ -551,7 +605,7 @@ export default function KeysScreen({
         </View>
       ) : null}
       <View style={styles.list}>
-        <Group note="getAllKeys() lists the keys under one alias: the one typed in Setup, or the default alias. The tags show which of this example’s aliases have a key.">
+        <Group note="getAllKeys() lists the keys under one alias: the one typed in Setup, or the default alias. The count and the tags cover the aliases this example checks: the default alias, the one typed in Setup, those used since the app opened and the two of the group below. A key under another alias is not counted.">
           <Row
             title="List the keys under the alias"
             api="getAllKeys()"
@@ -596,9 +650,15 @@ export default function KeysScreen({
           onPress={() =>
             run('keyExists()', async () => {
               const exists = await keyExists(NO_AUTH_KEY);
+              // keyExists() answers no for a key that can't be read too.
+              const there = exists || (await scanAlias(NO_AUTH_KEY));
               return {
                 ok: exists,
-                title: exists ? 'The key exists' : 'No key yet',
+                title: exists
+                  ? 'The key exists'
+                  : there === false
+                    ? 'No key yet'
+                    : 'The key could not be read',
                 data: { alias: NO_AUTH_KEY, exists },
               };
             })
@@ -629,14 +689,30 @@ export default function KeysScreen({
                   data: NO_AUTH_PAYLOAD,
                   algorithm,
                 });
-                noAuthSignature.current =
-                  result.success && result.signature
-                    ? { value: result.signature, algorithm }
-                    : null;
+                // A sign that failed leaves the last signature that was
+                // made, which is still the one to check.
+                if (result.success && result.signature) {
+                  noAuthSignature.current = {
+                    value: result.signature,
+                    algorithm,
+                  };
+                }
+                // On Android a key made in StrongBox, which is the default
+                // where the phone has one, signs with SHA-256 only.
+                const refused = result.errorCode === 'UNSUPPORTED_ALGORITHM';
                 return {
                   ok: result.success,
-                  title: result.success ? 'Signed, no prompt' : 'Not signed',
-                  data: result,
+                  title: result.success
+                    ? 'Signed, no prompt'
+                    : refused
+                      ? 'This key does not sign with this digest'
+                      : 'Not signed',
+                  data: refused
+                    ? {
+                        ...result,
+                        hint: 'On Android a key in StrongBox signs with SHA-256 only',
+                      }
+                    : result,
                 };
               })
             }
@@ -666,9 +742,7 @@ export default function KeysScreen({
               );
               return {
                 ok: result.valid,
-                title: result.valid
-                  ? 'Signature is valid'
-                  : 'Signature is invalid',
+                title: signatureTitle(result),
                 data: result,
               };
             })
@@ -703,11 +777,25 @@ export default function KeysScreen({
           danger
           onPress={() =>
             run('deleteKeys(exampleKeys)', async () => {
+              // deleteKeys() succeeds without a key too, so the row asks
+              // first to say whether there was one to delete.
+              const before = await Promise.all([
+                scanAlias(NO_AUTH_KEY),
+                scanAlias(BIOMETRIC_KEY),
+              ]);
               await changing([NO_AUTH_KEY, BIOMETRIC_KEY], async () => {
                 await deleteKeys(NO_AUTH_KEY);
                 await deleteKeys(BIOMETRIC_KEY);
               });
-              return { title: 'Example keys deleted' };
+              const none = before.every((there) => there === false);
+              return {
+                ok: !none,
+                title: none
+                  ? 'No example keys to delete'
+                  : before.includes(true)
+                    ? 'Example keys deleted'
+                    : 'No example key is left',
+              };
             })
           }
         />

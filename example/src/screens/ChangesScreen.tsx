@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { EventSubscription } from 'react-native';
+import { Platform, type EventSubscription } from 'react-native';
 import {
   startBiometricChangeDetection,
   stopBiometricChangeDetection,
@@ -17,6 +17,18 @@ const BIOMETRY_NAMES: Record<string, string> = {
   OpticID: 'Optic\u00a0ID',
   Biometrics: 'Biometrics',
 };
+
+// What the library hears on each platform. iOS reports any change to the
+// enrolled faces or fingerprints. Android reports biometrics being set up
+// or removed, and not one more fingerprint next to the first.
+const HEARS =
+  Platform.OS === 'ios'
+    ? 'Hear when someone adds or removes a face or a fingerprint, so you can ask the user to sign in again.'
+    : 'Hear when biometrics are set up or removed on the device, so you can ask the user to sign in again. Android does not report one more fingerprint next to the first.';
+const TRY =
+  Platform.OS === 'ios'
+    ? 'change the enrolled biometrics in Settings'
+    : 'add the first fingerprint or remove the last one in Settings';
 
 /** A change in plain words, as the list and the console show it. */
 const describe = (event: BiometricChangeEvent) =>
@@ -44,7 +56,8 @@ export default function ChangesScreen() {
       setHeard((count) => count + 1);
       report({
         api: 'subscribeToBiometricChanges()',
-        ok: event.available,
+        // Android calls a sensor with nothing enrolled available.
+        ok: event.available && event.enrolled,
         title: describe(event),
         data: event,
       });
@@ -95,7 +108,9 @@ export default function ChangesScreen() {
       }
     );
 
-  const last = events[0];
+  // The sentence is about now, so it speaks only while the app listens,
+  // and only of a change heard since it started. The list keeps the rest.
+  const last = listening && heard > 0 ? events[0] : undefined;
   // An event names a biometry only while the sensor can be used. Without
   // one, it says the sensor is unavailable, and not why.
   const biometry = last ? BIOMETRY_NAMES[last.biometryType] : undefined;
@@ -114,7 +129,7 @@ export default function ChangesScreen() {
         caption={
           listening && since
             ? `Since ${since.toLocaleTimeString()}. ${count} heard. It keeps listening on the other sections.`
-            : 'Hear when someone adds or removes a face or a fingerprint, so you can ask the user to sign in again.'
+            : HEARS
         }
       >
         <Pill
@@ -133,20 +148,23 @@ export default function ChangesScreen() {
         parts={
           last
             ? biometry
-              ? [
-                  { fact: biometry },
-                  ' is ',
-                  {
-                    fact: last.enrolled ? 'enrolled' : 'not enrolled',
-                    danger: !last.enrolled,
-                  },
-                  ' and ',
-                  {
-                    fact: last.available ? 'available' : 'unavailable',
-                    danger: !last.available,
-                  },
-                  '.',
-                ]
+              ? // Nothing enrolled can't be used, whatever else is said.
+                !last.enrolled
+                ? [
+                    { fact: biometry },
+                    ' is ',
+                    { fact: 'not enrolled', danger: true },
+                    '.',
+                  ]
+                : [
+                    { fact: biometry },
+                    ' is enrolled and ',
+                    {
+                      fact: last.available ? 'available' : 'unavailable',
+                      danger: !last.available,
+                    },
+                    '.',
+                  ]
               : [
                   { fact: 'Biometrics are unavailable', danger: true },
                   ' on this device now.',
@@ -154,12 +172,9 @@ export default function ChangesScreen() {
             : listening
               ? [
                   { fact: 'Nothing has changed yet.' },
-                  ' Change the enrolled biometrics in Settings, then come back to this app.',
+                  ` To hear one, ${TRY}, then come back to this app.`,
                 ]
-              : [
-                  { fact: 'Not listening.' },
-                  ' Start, then change the enrolled biometrics in Settings.',
-                ]
+              : [{ fact: 'Not listening.' }, ` Start, then ${TRY}.`]
         }
       />
 

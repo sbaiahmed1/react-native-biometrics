@@ -118,7 +118,8 @@ export function Console() {
             : undefined
         }
         accessibilityState={{
-          expanded: open,
+          // The fields are hidden while a call runs, so nothing is expanded.
+          expanded: open && rows.length > 0,
           busy: busy !== null,
           disabled: rows.length === 0 || busy !== null,
         }}

@@ -55,4 +55,4 @@ yarn example ios
 yarn example android
 ```
 
-The example app provides hands-on experience with all library features and serves as a reference implementation for integration patterns.
+The example app provides hands-on experience with the main library features and serves as a reference implementation for integration patterns.
