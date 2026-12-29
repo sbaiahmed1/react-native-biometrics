@@ -646,4 +646,4 @@ If you'd like to improve this feature:
 - Android code: `android/src/main/java/com/sbaiahmed1/reactnativebiometrics/`
 - iOS code: `ios/`
 - TypeScript: `src/index.tsx` and `src/NativeReactNativeBiometrics.ts`
-- Example: `example/BiometricChangeExample.tsx`
+- Example: `example/src/screens/ChangesScreen.tsx`
