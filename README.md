@@ -189,17 +189,31 @@ has the details.
 
 The package includes an [agent skill](https://agentskills.io): instructions that a coding agent, such as Claude Code, Cursor or Codex, loads when it works with this library. The skill covers which calls reject and which resolve, where iOS and Android behave differently, and how a server verifies a signature.
 
-Install the skill from this repository:
+### Install the skill
+
+Run one of these commands in your app's folder. The first installs the skill from this repository:
 
 ```bash
 npx skills add sbaiahmed1/react-native-biometrics
 ```
 
-Or link the copy inside the installed package, which then updates with the package:
+The second links the copy inside the installed package. That copy updates with the package:
 
 ```bash
 npx skills sync
 ```
+
+Each command finds the coding agents you use, or asks which ones to install for. To name one, add `-a`, for example `-a claude-code`. After `skills add`, run `npx skills update` to get a newer version of the skill.
+
+### Use the skill
+
+There is no further step. The agent reads the description of every installed skill, and loads this one when a task involves `@sbaiahmed1/react-native-biometrics`. To make sure that it is used, name it in your request:
+
+```text
+Use the react-native-biometrics skill to add a biometric unlock to the settings screen.
+```
+
+In Claude Code, `/react-native-biometrics` loads the skill directly.
 
 ## Documentation
 
