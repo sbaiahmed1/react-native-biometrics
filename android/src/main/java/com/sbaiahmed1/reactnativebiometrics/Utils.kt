@@ -67,9 +67,12 @@ object BiometricUtils {
         return context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_STRONGBOX_KEYSTORE)
     }
 
-    private val KEY_TYPES = listOf(
+    const val ML_DSA_65 = "ML-DSA-65"
+
+    val KEY_TYPES = linkedMapOf(
         "ec256" to KeyProperties.KEY_ALGORITHM_EC,
-        "rsa2048" to KeyProperties.KEY_ALGORITHM_RSA
+        "rsa2048" to KeyProperties.KEY_ALGORITHM_RSA,
+        "mldsa65" to ML_DSA_65
     )
 
     // Measured levels by algorithm. They do not change while the app runs.
@@ -83,14 +86,37 @@ object BiometricUtils {
         // FEATURE_HARDWARE_KEYSTORE proves nothing: the emulator declares it with software keys.
         val strongBox = isStrongBoxAvailable(context)
         return KEY_TYPES.mapNotNull { (keyType, algorithm) ->
-            val level = if (strongBox) {
-                "StrongBox"
-            } else {
-                probedLevels[algorithm] ?: probeSecurityLevel(algorithm)?.also { probedLevels[algorithm] = it }
-            }
+            // StrongBox does not support ML-DSA.
+            val level = if (strongBox && algorithm != ML_DSA_65) "StrongBox" else getProbedLevel(algorithm)
             level?.let { keyType to it }
         }
     }
+
+    /**
+     * Whether Keystore can create ML-DSA-65 keys, which needs Android 17 and
+     * a Keystore implementation that supports them.
+     */
+    fun isMlDsaSupported(): Boolean = getProbedLevel(ML_DSA_65) != null
+
+    /** Tells an unsupported key type from a Keystore that fails for every type. */
+    fun isKeystoreWorking(): Boolean = probeSecurityLevel(KeyProperties.KEY_ALGORITHM_EC) != null
+
+    private fun getProbedLevel(algorithm: String): String? {
+        if (algorithm == ML_DSA_65 && android.os.Build.VERSION.SDK_INT < 37) {
+            return null
+        }
+        return probedLevels[algorithm] ?: probeSecurityLevel(algorithm)?.also { probedLevels[algorithm] = it }
+    }
+
+    /**
+     * The algorithm name reported to JS. Keystore names the ML-DSA family
+     * only, and ML-DSA-65 is the one variant the library creates.
+     */
+    fun getAlgorithmName(key: java.security.Key): String {
+        return if (isMlDsa(key)) ML_DSA_65 else key.algorithm
+    }
+
+    fun isMlDsa(key: java.security.Key): Boolean = key.algorithm.startsWith("ML-DSA", ignoreCase = true)
 
     /**
      * Generates a temporary key to read its security level. Returns null when
@@ -100,11 +126,13 @@ object BiometricUtils {
         val alias = "ReactNativeBiometricsProbe.${UUID.randomUUID()}"
         return try {
             val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
-                .setKeySize(if (algorithm == KeyProperties.KEY_ALGORITHM_RSA) 2048 else 256)
-                .setDigests(KeyProperties.DIGEST_SHA256)
-                .build()
+            // ML-DSA takes neither a key size nor a digest.
+            if (algorithm != ML_DSA_65) {
+                spec.setKeySize(if (algorithm == KeyProperties.KEY_ALGORITHM_RSA) 2048 else 256)
+                    .setDigests(KeyProperties.DIGEST_SHA256)
+            }
             val generator = KeyPairGenerator.getInstance(algorithm, "AndroidKeyStore")
-            generator.initialize(spec)
+            generator.initialize(spec.build())
             isHardwareBacked(generator.generateKeyPair().private)
         } catch (e: Exception) {
             null
@@ -480,9 +508,10 @@ object BiometricUtils {
      * Gets the appropriate signature algorithm for a given key
      */
     fun getSignatureAlgorithm(key: java.security.Key): String {
-        return when (key) {
-            is RSAKey -> "SHA256withRSA"
-            is ECKey -> "SHA256withECDSA"
+        return when {
+            key is RSAKey -> "SHA256withRSA"
+            key is ECKey -> "SHA256withECDSA"
+            isMlDsa(key) -> ML_DSA_65
             else -> "SHA256withRSA" // Default fallback
         }
     }
@@ -501,14 +530,14 @@ object BiometricUtils {
         if (requested == null) {
             return getSignatureAlgorithm(key)
         }
-        if (requested !in RSA_SIGNATURE_ALGORITHMS && requested !in EC_SIGNATURE_ALGORITHMS) {
-            throw IllegalArgumentException(
-                "Unsupported algorithm: $requested. Supported: ${(RSA_SIGNATURE_ALGORITHMS + EC_SIGNATURE_ALGORITHMS).joinToString(", ")}"
-            )
+        val supported = RSA_SIGNATURE_ALGORITHMS + EC_SIGNATURE_ALGORITHMS + ML_DSA_65
+        if (requested !in supported) {
+            throw IllegalArgumentException("Unsupported algorithm: $requested. Supported: ${supported.joinToString(", ")}")
         }
-        val matchesKeyType = when (key) {
-            is RSAKey -> requested in RSA_SIGNATURE_ALGORITHMS
-            is ECKey -> requested in EC_SIGNATURE_ALGORITHMS
+        val matchesKeyType = when {
+            key is RSAKey -> requested in RSA_SIGNATURE_ALGORITHMS
+            key is ECKey -> requested in EC_SIGNATURE_ALGORITHMS
+            isMlDsa(key) -> requested == ML_DSA_65
             else -> requested in RSA_SIGNATURE_ALGORITHMS
         }
         if (!matchesKeyType) {

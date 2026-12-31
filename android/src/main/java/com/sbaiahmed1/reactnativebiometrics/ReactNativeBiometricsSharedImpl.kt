@@ -385,12 +385,47 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
       val keyStore = KeyStore.getInstance("AndroidKeyStore")
       keyStore.load(null)
 
-      if (keyStore.containsAlias(actualKeyAlias)) {
-        if (failIfExists) {
-          debugLog("createKeys failed - Key with alias '$actualKeyAlias' already exists")
-          promise.reject("KEY_ALREADY_EXISTS", "Key with alias '$actualKeyAlias' already exists", null)
+      val keyExists = keyStore.containsAlias(actualKeyAlias)
+      if (keyExists && failIfExists) {
+        debugLog("createKeys failed - Key with alias '$actualKeyAlias' already exists")
+        promise.reject("KEY_ALREADY_EXISTS", "Key with alias '$actualKeyAlias' already exists", null)
+        return
+      }
+
+      // Refuse before deleting, so the existing key survives an unsupported type.
+      if (actualKeyType !in BiometricUtils.KEY_TYPES) {
+        debugLog("createKeys failed - Unsupported key type: $actualKeyType")
+        promise.reject("CREATE_KEYS_ERROR", "Unsupported key type: $actualKeyType. Supported types: rsa2048, ec256, mldsa65", null)
+        return
+      }
+      if (actualKeyType == "mldsa65" && !BiometricUtils.isMlDsaSupported()) {
+        if (!BiometricUtils.isKeystoreWorking()) {
+          debugLog("createKeys failed - Keystore cannot create any key now")
+          promise.reject("CREATE_KEYS_ERROR", "Keystore cannot create a key now", null)
           return
         }
+        debugLog("createKeys failed - No ML-DSA support on this device")
+        promise.reject("KEY_TYPE_NOT_SUPPORTED", "This device cannot create a key of this type", null)
+        return
+      }
+
+      // Fails here, before the delete, when no biometric is enrolled.
+      val mlDsaGenerator = if (actualKeyType == "mldsa65") {
+        try {
+          prepareMlDsaGenerator(actualKeyAlias, requireAuthentication, allowDeviceCredentials)
+        } catch (e: InvalidAlgorithmParameterException) {
+          val messages = listOfNotNull(e.message, e.cause?.message)
+          if (messages.none { it.contains("At least one biometric must be enrolled") }) {
+            throw e
+          }
+          promise.reject("CREATE_KEYS_ERROR", "At least one biometric must be enrolled", null)
+          return
+        }
+      } else {
+        null
+      }
+
+      if (keyExists) {
         debugLog("Key already exists, deleting existing key")
         keyStore.deleteEntry(actualKeyAlias)
       }
@@ -578,10 +613,12 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
           }
         }
 
-        else -> {
-          debugLog("createKeys failed - Unsupported key type: $actualKeyType")
-          promise.reject("CREATE_KEYS_ERROR", "Unsupported key type: $actualKeyType. Supported types: rsa2048, ec256", null)
-          return
+        "mldsa65" -> {
+          val publicKey = checkNotNull(mlDsaGenerator).generateKeyPair().public
+          val result = Arguments.createMap()
+          result.putString("publicKey", BiometricUtils.encodeBase64(publicKey.encoded))
+          debugLog("ML-DSA keys created successfully with alias: $actualKeyAlias")
+          promise.resolve(result)
         }
       }
 
@@ -607,6 +644,28 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
       debugLog("createKeys failed - Unexpected error: ${e.message}")
       promise.reject("CREATE_KEYS_ERROR", "Failed to create keys: ${e.message}", e)
     }
+  }
+
+  private fun prepareMlDsaGenerator(alias: String, requireAuthentication: Boolean, allowDeviceCredentials: Boolean): KeyPairGenerator {
+    // StrongBox does not support ML-DSA, so useStrongBox has no effect here.
+    val builder = KeyGenParameterSpec.Builder(
+      alias,
+      KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+    )
+    if (requireAuthentication) {
+      builder.setUserAuthenticationRequired(true)
+      if (allowDeviceCredentials) {
+        builder.setUserAuthenticationParameters(
+          0, // require auth for every use
+          KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL
+        )
+      } else {
+        builder.setUserAuthenticationValidityDurationSeconds(-1) // Biometric only
+      }
+    }
+    val generator = KeyPairGenerator.getInstance(BiometricUtils.ML_DSA_65, "AndroidKeyStore")
+    generator.initialize(builder.build())
+    return generator
   }
 
   fun deleteKeys(keyAlias: String?, promise: Promise) {
@@ -680,9 +739,10 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
       val result = Arguments.createMap()
       // PublicKey.encoded is X.509 SubjectPublicKeyInfo DER
       result.putString("publicKey", BiometricUtils.encodeBase64(publicKey.encoded))
-      when (publicKey) {
-        is java.security.interfaces.RSAKey -> result.putString("keyType", "rsa2048")
-        is java.security.interfaces.ECKey -> result.putString("keyType", "ec256")
+      when {
+        publicKey is java.security.interfaces.RSAKey -> result.putString("keyType", "rsa2048")
+        publicKey is java.security.interfaces.ECKey -> result.putString("keyType", "ec256")
+        BiometricUtils.isMlDsa(publicKey) -> result.putString("keyType", "mldsa65")
       }
       debugLog("getPublicKey completed for alias '$actualKeyAlias'")
       promise.resolve(result)
@@ -695,7 +755,7 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
   /**
    * Reports whether the key can still sign, without showing a prompt. It runs
    * the steps the prompting sign path runs before BiometricPrompt opens:
-   * load the key and prepare a signing operation. Nothing is signed, and no
+   * load the key and prepare a signing operation. No signature is returned, and no
    * key is created, replaced or deleted.
    *
    * Resolves false only when recreating the key is the fix: the alias holds no
@@ -750,7 +810,7 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
         promise.resolve(true)
         return
       }
-      releaseSigningOperation(signature)
+      releaseSigningOperation(signature, key)
 
       debugLog("isKeyValid - Key '$actualKeyAlias' is usable")
       promise.resolve(true)
@@ -778,13 +838,19 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
    * close(), and an abandoned operation holds one of the few Keystore
    * operation slots until the object is garbage collected. Initializing again
    * with no key makes the AndroidKeyStore provider abort the operation before
-   * it rejects the null key.
+   * it rejects the null key. For ML-DSA the provider rejects the null key
+   * first, so there the operation ends by signing no data. The signature is
+   * dropped, and a key that needs authentication refuses to make one.
    */
-  private fun releaseSigningOperation(signature: Signature) {
+  private fun releaseSigningOperation(signature: Signature, key: java.security.Key) {
     try {
-      signature.initSign(null)
+      if (BiometricUtils.isMlDsa(key)) {
+        signature.sign()
+      } else {
+        signature.initSign(null)
+      }
     } catch (e: Exception) {
-      // Expected: InvalidKeyException for the null key.
+      // Expected: the null key is invalid, or the key needs authentication.
     }
   }
 
@@ -1121,7 +1187,7 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
 
         // Check key attributes
         val keyAttributes = Arguments.createMap()
-        keyAttributes.putString("algorithm", privateKey.algorithm)
+        keyAttributes.putString("algorithm", BiometricUtils.getAlgorithmName(privateKey))
         keyAttributes.putInt("keySize", BiometricUtils.getKeySize(publicKey))
         val backingType = this.isHardwareBacked(privateKey)
         keyAttributes.putString("securityLevel", if (backingType != "Software") "Hardware" else "Software")
@@ -1805,7 +1871,7 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
       val publicKey = certificate.publicKey
 
       val attributes = Arguments.createMap()
-      attributes.putString("algorithm", publicKey.algorithm)
+      attributes.putString("algorithm", BiometricUtils.getAlgorithmName(publicKey))
       attributes.putString("format", publicKey.format)
 
       // Check if the key actually requires user authentication
@@ -1829,16 +1895,21 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
       purposes.pushString("verify")
       attributes.putArray("purposes", purposes)
 
+      // ML-DSA has no separate digest, padding or key size.
+      val isMlDsa = BiometricUtils.isMlDsa(publicKey)
       val digests = Arguments.createArray()
-      digests.pushString("SHA256")
-      attributes.putArray("digests", digests)
-
       val padding = Arguments.createArray()
-      padding.pushString("PKCS1")
+      if (!isMlDsa) {
+        digests.pushString("SHA256")
+        padding.pushString("PKCS1")
+      }
+      attributes.putArray("digests", digests)
       attributes.putArray("padding", padding)
 
       if (publicKey is RSAPublicKey) {
         attributes.putInt("keySize", publicKey.modulus.bitLength())
+      } else if (isMlDsa) {
+        attributes.putInt("keySize", 0)
       }
 
       val result = Arguments.createMap()

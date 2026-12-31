@@ -14,7 +14,7 @@
 | Function | Failure arrives as | Notes |
 |---|---|---|
 | `simplePrompt`, `authenticateWithOptions` | Rejection, `error.code` | They resolve only on success, with `success: true`. `authenticateWithOptions` can add `authType`, and on Android `fallbackUsed` and `biometricStrength`. The `error` and `errorCode` fields on the result type are never filled. |
-| `createKeys`, `createKeysWithOptions` | Rejection, `error.code` | `KEY_ALREADY_EXISTS` on both platforms, only with `failIfExists: true`. Without it, a key that is already under the alias is replaced. Android uses `CREATE_KEYS_ERROR` for every other creation failure; the message says which. |
+| `createKeys`, `createKeysWithOptions` | Rejection, `error.code` | `KEY_ALREADY_EXISTS` on both platforms, only with `failIfExists: true`. Without it, a key that is already under the alias is replaced. `KEY_TYPE_NOT_SUPPORTED` on both when the device cannot create an `mldsa65` key; the old key is kept. Android uses `CREATE_KEYS_ERROR` for every other creation failure; the message says which. |
 | `deleteKeys` | Rejection, `error.code` | Resolves `{ success: true }` also when there was no key. It never resolves `success: false`. |
 | `getPublicKey` | Rejection, `error.code` | `KEY_NOT_FOUND` on both. iOS: `KEY_REQUIRES_AUTHENTICATION` for a protected key. |
 | `getAllKeys`, `configureKeyAlias` | Rejection, `error.code` | |
@@ -146,7 +146,8 @@ Same on both platforms: `KEY_NOT_FOUND`, `KEY_ALREADY_EXISTS`, `KEY_REQUIRES_AUT
 | `SIGNATURE_CREATION_FAILED` | Both | Signing failed. On Android this is also the only sign of an invalidated key. On iOS it can be one too, when `BIOMETRY_CURRENT_SET_CHANGED` does not arrive. `isKeyValid()` resolving `false` means the key is missing or invalidated, and in both cases it has to be set up again. When it resolves `true`, or on 1.0.0 where it does not exist, set the key up again when the failure repeats. |
 | `KEY_USER_NOT_AUTHENTICATED` | Android | Keystore refused after a successful prompt. Ask the user to try again; if it persists on a device, see `useStrongBox` in [keys-and-signing.md](keys-and-signing.md). |
 | `SIGNATURE_OPERATION_EXPIRED` | Android | The prompt stayed open too long, twice. Ask the user to try again. |
-| `CREATE_KEYS_ERROR` | Android | Any creation failure. Messages include "At least one biometric must be enrolled" and "allowDeviceCredentials requires Android API 30+". |
+| `KEY_TYPE_NOT_SUPPORTED` | Both | The device cannot create an `mldsa65` key. Create an `'ec256'` key, or tell the user. |
+| `CREATE_KEYS_ERROR` | Android | Any other creation failure. Messages include "At least one biometric must be enrolled" and "allowDeviceCredentials requires Android API 30+". |
 | `KEY_CREATION_FAILED`, `PUBLIC_KEY_EXTRACTION_FAILED`, `KEY_EXPORT_FAILED`, `INVALID_PARAMETERS`, `ACCESS_CONTROL_CREATION_FAILED` | iOS | Creation failures. After the two public-key codes a key can be left under the alias, so create it again or delete it. |
 
 ## Things that surprise

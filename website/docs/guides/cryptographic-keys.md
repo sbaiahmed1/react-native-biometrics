@@ -8,10 +8,11 @@ This guide provides comprehensive information about cryptographic key management
 
 ## Overview
 
-React Native Biometrics supports two types of cryptographic keys for secure biometric operations:
+React Native Biometrics supports three types of cryptographic keys for secure biometric operations:
 
 - **EC256** (Elliptic Curve P-256): Modern, efficient, and secure
 - **RSA2048** (RSA 2048-bit): Legacy-compatible and widely supported
+- **ML-DSA-65**: Designed to resist quantum computers, on the newest devices only
 
 ## Key Types Comparison
 
@@ -52,6 +53,61 @@ React Native Biometrics supports two types of cryptographic keys for secure biom
 - **iOS**: Stored in regular keychain (not Secure Enclave)
 - **Android**: Default key type, stored in Android Keystore
 
+### ML-DSA-65
+
+ML-DSA-65 is a signature algorithm designed to resist an attack by a large quantum computer. NIST standardized it as FIPS 204. Its key type is `mldsa65`, in releases after 1.0.1.
+
+**When to use it:**
+- Your security rules ask for post-quantum signatures.
+- A signature must still be trustworthy many years from now.
+
+For other apps, EC256 remains the better choice, because every supported device can create it.
+
+**What a device needs:**
+- **iOS**: iOS 26 or later, in an app built with Xcode 26 or later. The key is stored in the Secure Enclave.
+- **Android**: Android 17 or later, on a device whose Keystore supports ML-DSA. Not every Android 17 device does. The key is never in StrongBox.
+
+The library never replaces `mldsa65` with another key type. On a device without support, `createKeys()` rejects with `KEY_TYPE_NOT_SUPPORTED`, so check first and choose the other key type yourself:
+
+```javascript
+import {
+  createKeysWithOptions,
+  getSupportedKeyTypes,
+} from '@sbaiahmed1/react-native-biometrics';
+
+async function createSigningKey() {
+  const types = await getSupportedKeyTypes();
+  const postQuantum = types.some(
+    (type) => type.keyType === 'mldsa65' && type.hardwareBacked
+  );
+  const keyType = postQuantum ? 'mldsa65' : 'ec256';
+
+  const { publicKey } = await createKeysWithOptions({
+    keyAlias: 'com.myapp.signing',
+    keyType,
+  });
+  // Send keyType with the public key, because the server verifies each type differently.
+  return { keyType, publicKey };
+}
+```
+
+An ML-DSA-65 public key is 1,974 bytes and a signature is 3,309 bytes, before base64. Check that your database columns and request limits can hold them.
+
+The signature covers the data itself, without a separate hash. Verify it on a server with Node.js 24.6 or later, or with OpenSSL 3.5 or later:
+
+```javascript
+import { createPublicKey, verify } from 'node:crypto';
+
+function verifyMLDSA(publicKey, data, signature) {
+  const key = createPublicKey({
+    key: Buffer.from(publicKey, 'base64'),
+    format: 'der',
+    type: 'spki',
+  });
+  return verify(null, Buffer.from(data), key, Buffer.from(signature, 'base64'));
+}
+```
+
 ## Platform-Specific Defaults
 
 ### Why Different Defaults?
@@ -81,7 +137,7 @@ Phones limit which keys their secure hardware can hold:
 
 A P-384 key would lose the Secure Enclave on iOS and StrongBox on Android, so the library doesn't offer one.
 
-Neither EC256 nor RSA2048 resists an attack by a large quantum computer. iOS 26 and Android 17 add ML-DSA, a signature algorithm designed to resist one. The library doesn't support ML-DSA keys yet. [Issue #123](https://github.com/sbaiahmed1/react-native-biometrics/issues/123) tracks that work.
+Neither EC256 nor RSA2048 resists an attack by a large quantum computer. iOS 26 and Android 17 add ML-DSA, a signature algorithm designed to resist one. To use it, create an [`mldsa65` key](#ml-dsa-65).
 
 ## Advanced Usage Patterns
 
@@ -211,8 +267,8 @@ await deleteKeys('server-auth-key');
 
 ### Signature Algorithms
 
-`sign()` accepts `SHA256withRSA`, `SHA512withRSA`, `SHA256withECDSA`, and
-`SHA512withECDSA` (the algorithm must match the key type). Constraints:
+`sign()` accepts `SHA256withRSA`, `SHA512withRSA`, `SHA256withECDSA`,
+`SHA512withECDSA`, and `ML-DSA-65` (the algorithm must match the key type). Constraints:
 
 - **Android**: keys created before SHA-512 support was added, and keys
   generated inside **StrongBox**, only permit SHA-256. Requesting SHA-512 on
@@ -225,7 +281,7 @@ await deleteKeys('server-auth-key');
 
 `createKeys`, `createKeysWithOptions`, `getAllKeys` and `getPublicKey` all
 return the public key as base64-encoded X.509 SubjectPublicKeyInfo (SPKI)
-DER, on both platforms and for both key types. Once base64-decoded, the
+DER, on both platforms and for every key type. Once base64-decoded, the
 value can be fed straight to standard tooling
 (`openssl pkey -pubin -inform DER`).
 

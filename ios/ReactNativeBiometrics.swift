@@ -229,6 +229,10 @@ public class ReactNativeBiometricsImpl: NSObject {
   /// The fingerprint of the key under keyTag, or nil when the Keychain does not
   /// hand out the key without authentication.
   private func keyFingerprintWithoutInteraction(for keyTag: String) -> Data? {
+    if case .found(let key) = MLDSAKey.find(keyTag) {
+      return key.fingerprint
+    }
+
     var result: CFTypeRef?
 
     var secureEnclaveQuery = createKeychainQuery(keyTag: keyTag, includeSecureEnclave: true, returnRef: true)
@@ -654,6 +658,28 @@ public class ReactNativeBiometricsImpl: NSObject {
       return
     }
     
+    // iOS migration-safe behavior:
+    // - default/weak -> .biometryAny (backward-compatible with existing keys)
+    // - strong       -> .biometryCurrentSet (invalidated on biometric enrollment change)
+    let biometricStrengthValue = biometricStrength?.lowercased()
+    guard biometricStrengthValue == nil || biometricStrengthValue == "weak" || biometricStrengthValue == "strong" else {
+      ReactNativeBiometricDebug.debugLog("createKeys failed - Invalid biometricStrength: \(biometricStrength ?? "")")
+      handleError(.invalidParameters, reject: reject)
+      return
+    }
+    let useBiometryCurrentSet = biometricStrengthValue == "strong"
+
+    if keyType?.lowercased() == MLDSAKey.keyType {
+      createMLDSAKey(keyTag: keyTag,
+                     allowDeviceCredentials: deviceCredentialsFallback,
+                     useBiometryCurrentSet: useBiometryCurrentSet,
+                     failIfExists: failIfKeyExists,
+                     requireAuthentication: requireAuthentication,
+                     resolve: resolve,
+                     reject: reject)
+      return
+    }
+
     // Parse key type
     let biometricKeyType: BiometricKeyType
     switch keyType?.lowercased() {
@@ -667,19 +693,13 @@ public class ReactNativeBiometricsImpl: NSObject {
       return
     }
 
-    // iOS migration-safe behavior:
-    // - default/weak -> .biometryAny (backward-compatible with existing keys)
-    // - strong       -> .biometryCurrentSet (invalidated on biometric enrollment change)
-    let biometricStrengthValue = biometricStrength?.lowercased()
-    guard biometricStrengthValue == nil || biometricStrengthValue == "weak" || biometricStrengthValue == "strong" else {
-      ReactNativeBiometricDebug.debugLog("createKeys failed - Invalid biometricStrength: \(biometricStrength ?? "")")
-      handleError(.invalidParameters, reject: reject)
-      return
-    }
-    let useBiometryCurrentSet = biometricStrengthValue == "strong"
-    
     // Check if key already exists when failIfExists is true
     if failIfKeyExists {
+      if case .notFound = MLDSAKey.find(keyTag) {} else {
+        ReactNativeBiometricDebug.debugLog("createKeys failed - Key with tag '\(keyTag)' already exists")
+        handleError(.keyAlreadyExists, reject: reject)
+        return
+      }
       let checkQuery = createKeychainQuery(keyTag: keyTag, includeSecureEnclave: biometricKeyType == .ec256)
       let checkStatus = SecItemCopyMatching(checkQuery as CFDictionary, nil)
       if checkStatus == errSecSuccess || checkStatus == errSecInteractionNotAllowed {
@@ -748,6 +768,14 @@ public class ReactNativeBiometricsImpl: NSObject {
       return
     }
     
+    // An ML-DSA key left under the tag would be found before the new key.
+    guard MLDSAKey.delete(keyTag) == errSecSuccess else {
+      ReactNativeBiometricDebug.debugLog("createKeys failed - Could not delete the ML-DSA key with tag '\(keyTag)'")
+      SecItemDelete(createKeychainQuery(keyTag: keyTag, includeSecureEnclave: false) as CFDictionary)
+      handleError(.keyDeletionFailed, reject: reject)
+      return
+    }
+
     // Get public key
     guard let publicKey = SecKeyCopyPublicKey(privateKey) else {
       ReactNativeBiometricDebug.debugLog("createKeys failed - Could not extract public key")
@@ -766,16 +794,77 @@ public class ReactNativeBiometricsImpl: NSObject {
       "publicKey": publicKeyBase64
     ]
 
-    let shouldPersistBiometricDomainState = requireAuthentication && !deviceCredentialsFallback && useBiometryCurrentSet
-
-    if !shouldPersistBiometricDomainState {
-      clearStoredBiometricDomainState(for: keyTag)
-    } else {
-      persistCurrentBiometricDomainState(for: keyTag)
-    }
+    updateStoredBiometricDomainState(
+      for: keyTag,
+      boundToCurrentSet: requireAuthentication && !deviceCredentialsFallback && useBiometryCurrentSet
+    )
     
     ReactNativeBiometricDebug.debugLog("Keys created successfully with tag: \(keyTag), type: \(biometricKeyType)")
     resolve(result)
+  }
+
+  /// Records the enrolled biometric set for a new key bound to it, and drops
+  /// the record of the key it replaced otherwise.
+  private func updateStoredBiometricDomainState(for keyTag: String, boundToCurrentSet: Bool) {
+    if boundToCurrentSet {
+      persistCurrentBiometricDomainState(for: keyTag)
+    } else {
+      clearStoredBiometricDomainState(for: keyTag)
+    }
+  }
+
+  private func createMLDSAKey(keyTag: String,
+                              allowDeviceCredentials: Bool,
+                              useBiometryCurrentSet: Bool,
+                              failIfExists: Bool,
+                              requireAuthentication: Bool,
+                              resolve: @escaping PromiseResolveBlock,
+                              reject: @escaping PromiseRejectBlock) {
+    let secKeyQuery = createKeychainQuery(keyTag: keyTag, includeSecureEnclave: false)
+
+    if failIfExists {
+      var exists = SecItemCopyMatching(secKeyQuery as CFDictionary, nil) != errSecItemNotFound
+      if case .notFound = MLDSAKey.find(keyTag) {} else {
+        exists = true
+      }
+      if exists {
+        ReactNativeBiometricDebug.debugLog("createKeys failed - Key with tag '\(keyTag)' already exists")
+        handleError(.keyAlreadyExists, reject: reject)
+        return
+      }
+    }
+
+    let authentication: MLDSAKey.Authentication = !requireAuthentication
+      ? .none
+      : (allowDeviceCredentials ? .biometricsOrPasscode : .biometrics)
+
+    // Create and store the new key first, so a failure keeps the existing one.
+    let key: MLDSAKey
+    do {
+      key = try MLDSAKey.create(authentication: authentication, useBiometryCurrentSet: useBiometryCurrentSet)
+    } catch {
+      ReactNativeBiometricDebug.debugLog("createKeys failed - ML-DSA key generation error: \(error)")
+      handleError(error as? ReactNativeBiometricsError ?? .keyCreationFailed, reject: reject)
+      return
+    }
+    let storeStatus = key.store(as: keyTag)
+    guard storeStatus == errSecSuccess else {
+      ReactNativeBiometricDebug.debugLog("createKeys failed - Could not store the ML-DSA key: status \(storeStatus)")
+      handleError(.keyCreationFailed, reject: reject)
+      return
+    }
+    let deleteStatus = SecItemDelete(secKeyQuery as CFDictionary)
+    if deleteStatus != errSecSuccess && deleteStatus != errSecItemNotFound {
+      ReactNativeBiometricDebug.debugLog("Could not delete the key that the ML-DSA key replaced: status \(deleteStatus)")
+    }
+
+    updateStoredBiometricDomainState(
+      for: keyTag,
+      boundToCurrentSet: authentication == .biometrics && useBiometryCurrentSet
+    )
+
+    ReactNativeBiometricDebug.debugLog("Keys created successfully with tag: \(keyTag), type: \(MLDSAKey.keyType)")
+    resolve(["publicKey": key.publicKeySPKIBase64])
   }
   
   @objc
@@ -786,6 +875,13 @@ public class ReactNativeBiometricsImpl: NSObject {
     
     let keyTag = getKeyAlias(keyAlias as String?)
     
+    let mldsaStatus = MLDSAKey.delete(keyTag)
+    guard mldsaStatus == errSecSuccess else {
+      ReactNativeBiometricDebug.debugLog("deleteKeys failed - Keychain error: status \(mldsaStatus)")
+      handleError(.fromOSStatus(mldsaStatus), reject: reject)
+      return
+    }
+
     // Query to find the key
     var query = createKeychainQuery(keyTag: keyTag, includeSecureEnclave: false)
     applyNoInteractionContext(&query)
@@ -837,6 +933,17 @@ public class ReactNativeBiometricsImpl: NSObject {
     ReactNativeBiometricDebug.debugLog("getPublicKey called with keyAlias: \(keyAlias ?? "default")")
 
     let keyTag = getKeyAlias(keyAlias as String?)
+
+    switch MLDSAKey.find(keyTag) {
+    case .found(let key):
+      resolve(["publicKey": key.publicKeySPKIBase64, "keyType": MLDSAKey.keyType])
+      return
+    case .failed(let status):
+      handleError(MLDSAKey.lookupError(status), reject: reject)
+      return
+    case .notFound:
+      break
+    }
 
     // Try to find the key - first with Secure Enclave (for EC keys), then without (for RSA keys)
     var result: CFTypeRef?
@@ -913,6 +1020,17 @@ public class ReactNativeBiometricsImpl: NSObject {
 
     let keyTag = getKeyAlias(keyAlias as String?)
 
+    switch MLDSAKey.find(keyTag) {
+    case .found(let key):
+      resolveKeyValidity(for: keyTag, currentKeyFingerprint: key.fingerprint, resolve: resolve, reject: reject)
+      return
+    case .failed(let status):
+      handleError(MLDSAKey.lookupError(status), reject: reject)
+      return
+    case .notFound:
+      break
+    }
+
     // Try to find the key - first with Secure Enclave (for EC keys), then without (for RSA keys)
     var result: CFTypeRef?
     var status: OSStatus
@@ -938,20 +1056,27 @@ public class ReactNativeBiometricsImpl: NSObject {
       let currentKeyFingerprint = status == errSecSuccess
         ? result.flatMap { keyFingerprint(of: $0 as! SecKey) }
         : nil
-      switch checkBiometricEnrollmentForKeyValidity(for: keyTag, currentKeyFingerprint: currentKeyFingerprint) {
-      case .changed:
-        ReactNativeBiometricDebug.debugLog("isKeyValid - Biometric enrollment changed since the key was created")
-        resolve(false)
-      case .unchanged:
-        ReactNativeBiometricDebug.debugLog("isKeyValid - Key is usable")
-        resolve(true)
-      case .unknown(let biometricsError):
-        ReactNativeBiometricDebug.debugLog("isKeyValid failed - Could not compare the enrollment record: \(biometricsError.errorInfo.message)")
-        handleError(biometricsError, reject: reject)
-      }
+      resolveKeyValidity(for: keyTag, currentKeyFingerprint: currentKeyFingerprint, resolve: resolve, reject: reject)
     default:
       let biometricsError = ReactNativeBiometricsError.fromOSStatus(status)
       ReactNativeBiometricDebug.debugLog("isKeyValid failed - \(biometricsError.errorInfo.message)")
+      handleError(biometricsError, reject: reject)
+    }
+  }
+
+  private func resolveKeyValidity(for keyTag: String,
+                                  currentKeyFingerprint: Data?,
+                                  resolve: @escaping PromiseResolveBlock,
+                                  reject: @escaping PromiseRejectBlock) {
+    switch checkBiometricEnrollmentForKeyValidity(for: keyTag, currentKeyFingerprint: currentKeyFingerprint) {
+    case .changed:
+      ReactNativeBiometricDebug.debugLog("isKeyValid - Biometric enrollment changed since the key was created")
+      resolve(false)
+    case .unchanged:
+      ReactNativeBiometricDebug.debugLog("isKeyValid - Key is usable")
+      resolve(true)
+    case .unknown(let biometricsError):
+      ReactNativeBiometricDebug.debugLog("isKeyValid failed - Could not compare the enrollment record: \(biometricsError.errorInfo.message)")
       handleError(biometricsError, reject: reject)
     }
   }
@@ -962,6 +1087,19 @@ public class ReactNativeBiometricsImpl: NSObject {
                   rejecter reject: @escaping PromiseRejectBlock) {
     ReactNativeBiometricDebug.debugLog("getAllKeys called with customAlias: \(customAlias ?? "nil")")
     
+    // The list only ever holds the key of one alias, and an alias has one key.
+    let listedKeyTag = getKeyAlias(customAlias as String?)
+    switch MLDSAKey.find(listedKeyTag) {
+    case .found(let key):
+      resolve(["keys": [["alias": listedKeyTag, "publicKey": key.publicKeySPKIBase64]]])
+      return
+    case .failed(let status):
+      handleError(MLDSAKey.lookupError(status), reject: reject)
+      return
+    case .notFound:
+      break
+    }
+
     // Query to find all keys in the Keychain
     let query: [String: Any] = [
       kSecClass as String: kSecClassKey,
@@ -1054,6 +1192,27 @@ public class ReactNativeBiometricsImpl: NSObject {
     ReactNativeBiometricDebug.debugLog("validateKeyIntegrity called with keyAlias: \(keyAlias ?? "default")")
     
     let keyTag = getKeyAlias(keyAlias as String?)
+
+    switch MLDSAKey.find(keyTag) {
+    case .found(let key):
+      validateMLDSAKeyIntegrity(key, keyTag: keyTag, resolve: resolve)
+      return
+    case .failed(let status):
+      resolve([
+        "valid": false,
+        "keyExists": status == errSecInteractionNotAllowed,
+        "integrityChecks": [
+          "keyFormatValid": false,
+          "keyAccessible": false,
+          "signatureTestPassed": false,
+          "hardwareBacked": false
+        ],
+        "error": MLDSAKey.lookupError(status).errorInfo.message
+      ])
+      return
+    case .notFound:
+      break
+    }
     
     // Try to find the key - first with Secure Enclave (for EC keys), then without (for RSA keys)
     var result: CFTypeRef?
@@ -1241,6 +1400,46 @@ public class ReactNativeBiometricsImpl: NSObject {
     performSignatureTest()
   }
   
+  private func validateMLDSAKeyIntegrity(_ key: MLDSAKey, keyTag: String, resolve: @escaping PromiseResolveBlock) {
+    func finish(accessible: Bool, signatureValid: Bool, error: ReactNativeBiometricsError?) {
+      var result: [String: Any] = [
+        "valid": signatureValid,
+        "keyExists": true,
+        "keyAttributes": [
+          "algorithm": MLDSAKey.algorithm,
+          "keySize": 0,
+          "securityLevel": MLDSAKey.isHardwareBacked ? "Hardware" : "Software"
+        ],
+        "integrityChecks": [
+          "keyFormatValid": true,
+          "keyAccessible": accessible,
+          "signatureTestPassed": signatureValid,
+          "hardwareBacked": MLDSAKey.isHardwareBacked
+        ]
+      ]
+      if let error = error {
+        result["error"] = error.errorInfo.message
+      }
+      resolve(result)
+    }
+
+    if hasBiometricDomainStateChanged(for: keyTag) {
+      finish(accessible: false, signatureValid: false, error: .biometryCurrentSetChanged)
+      return
+    }
+
+    let testData = Data("integrity_test_data".utf8)
+    key.authenticateAndSign(testData, reason: "Validate key integrity") { result in
+      switch result {
+      case .success(let signature):
+        let isValid = (try? key.isValidSignature(signature, for: testData)) ?? false
+        finish(accessible: true, signatureValid: isValid, error: isValid ? nil : .signatureVerificationFailed)
+      case .failure(let error):
+        finish(accessible: true, signatureValid: false, error: error)
+      }
+    }
+  }
+
   @objc
   public func verifyKeySignature(_ keyAlias: NSString?,
                           data: NSString,
@@ -1279,6 +1478,43 @@ public class ReactNativeBiometricsImpl: NSObject {
     ReactNativeBiometricDebug.debugLog("verifyKeySignature called with keyAlias: \(keyAlias ?? "default"), inputEncoding: \(encoding)")
 
     let keyTag = getKeyAlias(keyAlias as String?)
+
+    func resolveFailure(_ error: ReactNativeBiometricsError) {
+      ReactNativeBiometricDebug.debugLog("verifyKeySignature failed - \(error.errorInfo.message)")
+      resolve(["success": false, "error": error.errorInfo.message, "errorCode": error.errorInfo.code, "authType": 0])
+    }
+
+    switch MLDSAKey.find(keyTag) {
+    case .found(let key):
+      guard !hasBiometricDomainStateChanged(for: keyTag) else {
+        resolveFailure(.biometryCurrentSetChanged)
+        return
+      }
+      let isBase64 = encoding.lowercased() == "base64"
+      guard let message = isBase64 ? Data(base64Encoded: data as String) : Data((data as String).utf8) else {
+        resolve(["success": false, "error": "Invalid base64 data", "errorCode": "INVALID_INPUT_ENCODING", "authType": 0])
+        return
+      }
+      key.authenticateAndSign(
+        message,
+        reason: (promptTitle as String?).flatMap { $0.isEmpty ? nil : $0 } ?? "Authenticate",
+        cancelTitle: cancelButtonText as String?
+      ) { result in
+        switch result {
+        case .success(let signature):
+          let authType = key.authentication == .none ? 0 : self.currentAuthType()
+          resolve(["success": true, "signature": signature.base64EncodedString(), "authType": authType])
+        case .failure(let error):
+          resolveFailure(error)
+        }
+      }
+      return
+    case .failed(let status):
+      resolveFailure(MLDSAKey.lookupError(status))
+      return
+    case .notFound:
+      break
+    }
     
     // Try to find the key - first with Secure Enclave (for EC keys), then without (for RSA keys)
     var result: CFTypeRef?
@@ -1376,13 +1612,7 @@ public class ReactNativeBiometricsImpl: NSObject {
 
       let signatureBase64 = (signature as Data).base64EncodedString()
 
-      var authType = 0
-      let authContext = LAContext()
-      if authContext.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) {
-        authType = self.getAuthType(from: authContext)
-      } else if authContext.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) {
-        authType = 1 // No biometry available but device has credentials (PIN/passcode)
-      }
+      let authType = self.currentAuthType()
 
       ReactNativeBiometricDebug.debugLog("verifyKeySignature completed successfully")
       resolve(["success": true, "signature": signatureBase64, "authType": authType])
@@ -1439,6 +1669,15 @@ public class ReactNativeBiometricsImpl: NSObject {
     performSign()
   }
 
+  private func currentAuthType() -> Int {
+    let context = LAContext()
+    if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) {
+      return getAuthType(from: context)
+    }
+    // No biometry available but device has credentials (PIN/passcode)
+    return context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) ? 1 : 0
+  }
+
   /**
    * Signs data without any user authentication prompt. Only works with keys
    * created with requireAuthentication = false; auth-bound keys resolve with
@@ -1460,6 +1699,18 @@ public class ReactNativeBiometricsImpl: NSObject {
     }
 
     let keyTag = getKeyAlias(keyAlias)
+
+    switch MLDSAKey.find(keyTag) {
+    case .found(let key):
+      signData(data, encoding: encoding, algorithm: requestedAlgorithm, with: key, resolve: resolve)
+      return
+    case .failed(let status):
+      let info = MLDSAKey.lookupError(status).errorInfo
+      resolve(["success": false, "error": info.message, "errorCode": info.code])
+      return
+    case .notFound:
+      break
+    }
 
     // Try to find the key - first with Secure Enclave (for EC keys), then
     // without (for RSA keys). Interaction is disabled so an auth-gated key
@@ -1550,6 +1801,33 @@ public class ReactNativeBiometricsImpl: NSObject {
     resolve(["success": true, "signature": (signature as Data).base64EncodedString()])
   }
 
+  private func signData(_ data: String,
+                        encoding: String,
+                        algorithm: String?,
+                        with key: MLDSAKey,
+                        resolve: @escaping PromiseResolveBlock) {
+    guard key.authentication == .none else {
+      resolve(["success": false, "error": "Key requires user authentication. Use signWithOptions() instead.", "errorCode": "KEY_REQUIRES_AUTHENTICATION"])
+      return
+    }
+    guard algorithm == nil || algorithm == MLDSAKey.algorithm else {
+      resolve(["success": false, "error": "Algorithm \(algorithm ?? "") does not match the key type", "errorCode": "INVALID_ALGORITHM"])
+      return
+    }
+    guard let message = encoding == "base64" ? Data(base64Encoded: data) : Data(data.utf8) else {
+      resolve(["success": false, "error": "Invalid base64 data", "errorCode": "INVALID_INPUT_ENCODING"])
+      return
+    }
+    key.authenticateAndSign(message, reason: "") { result in
+      switch result {
+      case .success(let signature):
+        resolve(["success": true, "signature": signature.base64EncodedString()])
+      case .failure(let error):
+        resolve(["success": false, "error": error.errorInfo.message, "errorCode": error.errorInfo.code])
+      }
+    }
+  }
+
   @objc
   public func validateSignature(_ keyAlias: NSString?,
                          data: NSString,
@@ -1575,6 +1853,25 @@ public class ReactNativeBiometricsImpl: NSObject {
     }
     
     let keyTag = getKeyAlias(keyAlias as String?)
+
+    switch MLDSAKey.find(keyTag) {
+    case .found(let key):
+      guard let signatureData = Data(base64Encoded: signatureString) else {
+        resolve(["valid": false, "error": "Invalid base64 signature format"])
+        return
+      }
+      do {
+        resolve(["valid": try key.isValidSignature(signatureData, for: Data(dataString.utf8))])
+      } catch {
+        resolve(["valid": false, "error": ReactNativeBiometricsError.signatureVerificationFailed.errorInfo.message])
+      }
+      return
+    case .failed(let status):
+      resolve(["valid": false, "error": MLDSAKey.lookupError(status).errorInfo.message])
+      return
+    case .notFound:
+      break
+    }
     
     // Try to find the key - first with Secure Enclave (for EC keys), then without (for RSA keys)
     var result: CFTypeRef?
@@ -1677,6 +1974,34 @@ public class ReactNativeBiometricsImpl: NSObject {
     ReactNativeBiometricDebug.debugLog("getKeyAttributes called with keyAlias: \(keyAlias ?? "default")")
     
     let keyTag = getKeyAlias(keyAlias as String?)
+
+    switch MLDSAKey.find(keyTag) {
+    case .found(let key):
+      resolve([
+        "exists": true,
+        "attributes": [
+          "algorithm": MLDSAKey.algorithm,
+          "keySize": 0,
+          "purposes": ["sign", "verify"],
+          "digests": [String](),
+          "padding": [String](),
+          "securityLevel": MLDSAKey.isHardwareBacked ? "Hardware" : "Software",
+          "hardwareBacked": MLDSAKey.isHardwareBacked,
+          "userAuthenticationRequired": key.authentication != .none
+        ] as [String: Any]
+      ])
+      return
+    case .failed(let status):
+      if status == errSecInteractionNotAllowed {
+        resolve(["exists": true])
+        return
+      }
+      let info = MLDSAKey.lookupError(status).errorInfo
+      resolve(["exists": false, "error": info.message, "errorCode": info.code])
+      return
+    case .notFound:
+      break
+    }
     // Try to find the key - first with Secure Enclave (for EC keys), then without (for RSA keys)
     var result: CFTypeRef?
     var status: OSStatus

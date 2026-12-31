@@ -127,7 +127,7 @@ const validateSignature = (
 };
 ```
 
-Checks a signature on the device with the public key stored under the alias. It hashes the UTF-8 bytes of `data` with SHA-256, so it reports `valid: false` for a signature made with a SHA-512 algorithm. For a signature made with `inputEncoding: InputEncoding.Base64`, pass the text whose UTF-8 bytes were signed, not the base64 string. Bytes that are not UTF-8 text cannot be checked. A failure resolves with `valid: false`. An `error` message comes with it when the key is not found or the check cannot run. On Android, a signature that does not match has no `error`.
+Checks a signature on the device with the public key stored under the alias. For an RSA or EC key, it hashes the UTF-8 bytes of `data` with SHA-256, so it reports `valid: false` for a signature made with a SHA-512 algorithm. For a signature made with `inputEncoding: InputEncoding.Base64`, pass the text whose UTF-8 bytes were signed, not the base64 string. Bytes that are not UTF-8 text cannot be checked. A failure resolves with `valid: false`. An `error` message comes with it when the key is not found or the check cannot run. On Android, a signature that does not match has no `error`.
 
 Pass the alias explicitly. To check a key under the default alias, pass the value that `getDefaultKeyAlias()` returns.
 
@@ -169,7 +169,7 @@ const getKeyAttributes = (keyAlias?: string): Promise<KeyAttributesResult> => {
 };
 ```
 
-Reads the attributes of the key under the alias, such as its algorithm and whether it requires user authentication. It never shows a prompt. To learn whether a key is hardware-backed, read `integrityChecks.hardwareBacked` from `validateKeyIntegrity()`.
+Reads the attributes of the key under the alias, such as its algorithm and whether it requires user authentication. It never shows a prompt. For an `mldsa65` key, `keySize` is `0` and `digests` and `padding` are empty. To learn whether a key is hardware-backed, read `integrityChecks.hardwareBacked` from `validateKeyIntegrity()`.
 
 **Example:**
 

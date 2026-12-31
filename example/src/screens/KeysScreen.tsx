@@ -61,7 +61,7 @@ type CardKey = {
  * so it is never used here.
  */
 const keyName = (key: CardKey) =>
-  key.algorithm ? `${key.algorithm.toUpperCase()}${key.keySize ?? ''}` : 'Key';
+  key.algorithm ? `${key.algorithm.toUpperCase()}${key.keySize || ''}` : 'Key';
 
 /**
  * Whether a key exists under an alias: true, false, or undefined when it
@@ -570,6 +570,7 @@ export default function KeysScreen({
             options={[
               { value: 'ec256', label: 'EC256' },
               { value: 'rsa2048', label: 'RSA2048' },
+              { value: 'mldsa65', label: 'ML-DSA' },
             ]}
           />
         </View>
