@@ -659,9 +659,12 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
     val alias = BiometricUtils.newProbeAlias()
     try {
       prepareMlDsaGenerator(alias, requireAuthentication, allowDeviceCredentials).generateKeyPair()
-    } finally {
+    } catch (e: Exception) {
       BiometricUtils.deleteProbeKey(alias)
+      throw e
     }
+    // A Keystore that cannot delete the temporary key must not touch the old one.
+    KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(alias)
   }
 
   private fun prepareMlDsaGenerator(alias: String, requireAuthentication: Boolean, allowDeviceCredentials: Boolean): KeyPairGenerator {

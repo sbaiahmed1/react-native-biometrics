@@ -847,6 +847,7 @@ public class ReactNativeBiometricsImpl: NSObject {
       handleError(error as? ReactNativeBiometricsError ?? .keyCreationFailed, reject: reject)
       return
     }
+    let previous = MLDSAKey.find(keyTag)
     let storeStatus = key.store(as: keyTag)
     guard storeStatus == errSecSuccess else {
       ReactNativeBiometricDebug.debugLog("createKeys failed - Could not store the ML-DSA key: status \(storeStatus)")
@@ -856,7 +857,11 @@ public class ReactNativeBiometricsImpl: NSObject {
     let deleteStatus = SecItemDelete(secKeyQuery as CFDictionary)
     guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else {
       ReactNativeBiometricDebug.debugLog("createKeys failed - Could not delete the old key: status \(deleteStatus)")
-      _ = MLDSAKey.delete(keyTag)
+      if case .found(let previousKey) = previous {
+        _ = previousKey.store(as: keyTag)
+      } else {
+        _ = MLDSAKey.delete(keyTag)
+      }
       handleError(.keyDeletionFailed, reject: reject)
       return
     }
@@ -2105,9 +2110,12 @@ public class ReactNativeBiometricsImpl: NSObject {
   @objc
   public func getSupportedKeyTypes(_ resolver: @escaping PromiseResolveBlock,
                                 rejecter reject: @escaping PromiseRejectBlock) {
-    let keyTypes = supportedKeyTypes()
-    ReactNativeBiometricDebug.debugLog("getSupportedKeyTypes completed: \(keyTypes)")
-    resolver(keyTypes)
+    // Creating the test key takes time, so it stays off the queue the modules share.
+    DispatchQueue.global(qos: .userInitiated).async {
+      let keyTypes = supportedKeyTypes()
+      ReactNativeBiometricDebug.debugLog("getSupportedKeyTypes completed: \(keyTypes)")
+      resolver(keyTypes)
+    }
   }
 
   @objc

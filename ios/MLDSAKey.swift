@@ -49,17 +49,26 @@ struct MLDSAKey: Codable {
 
 extension MLDSAKey {
   private static let supportLock = NSLock()
-  private static var isKnownToBeSupported = false
+  private static var knownSupport: Bool?
 
   /// Whether this device can create the key. Creates one and does not store it.
-  /// Only a success is remembered, because a failure can be temporary.
+  /// The answer is remembered, except for a failure that can be temporary.
   static var isSupported: Bool {
     supportLock.lock()
     defer { supportLock.unlock() }
-    if !isKnownToBeSupported {
-      isKnownToBeSupported = (try? create(authentication: .none, useBiometryCurrentSet: false)) != nil
+    if let knownSupport = knownSupport {
+      return knownSupport
     }
-    return isKnownToBeSupported
+    do {
+      _ = try create(authentication: .none, useBiometryCurrentSet: false)
+      knownSupport = true
+      return true
+    } catch ReactNativeBiometricsError.keyTypeNotSupported {
+      knownSupport = false
+      return false
+    } catch {
+      return false
+    }
   }
 
   /// Creates a key in the Secure Enclave without storing it. Throws
