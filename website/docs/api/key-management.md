@@ -37,7 +37,7 @@ On Android phones without StrongBox, the first call creates a temporary key of e
 
 `mldsa65` is in the list only when the device can create that key. StrongBox doesn't support it, so its level on Android is `TEE` or `Software`.
 
-On Android, the level is the one a key gets with the default `useStrongBox: true`. If StrongBox can't create a key, the library creates it outside StrongBox. To check a key that exists, read `integrityChecks.hardwareBacked` and `integrityChecks.strongBoxBacked` from [`validateKeyIntegrity()`](./key-integrity.md#validatekeyintegrity). That call shows a prompt when the key requires authentication.
+On Android, the level is the one a key gets with the default `useStrongBox: true`. If StrongBox can't create a key, the library creates it outside StrongBox, so a key listed as `StrongBox` can end up in the `TEE`. To check a key that exists, read `integrityChecks.hardwareBacked` and `integrityChecks.strongBoxBacked` from [`validateKeyIntegrity()`](./key-integrity.md#validatekeyintegrity). That call shows a prompt when the key requires authentication.
 
 **Example:**
 

@@ -127,7 +127,7 @@ const validateSignature = (
 };
 ```
 
-Checks a signature on the device with the public key stored under the alias. For an RSA or EC key, it hashes the UTF-8 bytes of `data` with SHA-256, so it reports `valid: false` for a signature made with a SHA-512 algorithm. For a signature made with `inputEncoding: InputEncoding.Base64`, pass the text whose UTF-8 bytes were signed, not the base64 string. Bytes that are not UTF-8 text cannot be checked. A failure resolves with `valid: false`. An `error` message comes with it when the key is not found or the check cannot run. On Android, a signature that does not match has no `error`.
+Checks a signature on the device with the public key stored under the alias. For an RSA or EC key, it hashes the UTF-8 bytes of `data` with SHA-256, so it reports `valid: false` for a signature made with a SHA-512 algorithm. For an `mldsa65` key, it checks the UTF-8 bytes directly, without a separate hash. For a signature made with `inputEncoding: InputEncoding.Base64`, pass the text whose UTF-8 bytes were signed, not the base64 string. Bytes that are not UTF-8 text cannot be checked. A failure resolves with `valid: false`. An `error` message comes with it when the key is not found or the check cannot run. On Android, a signature that does not match has no `error`.
 
 Pass the alias explicitly. To check a key under the default alias, pass the value that `getDefaultKeyAlias()` returns.
 

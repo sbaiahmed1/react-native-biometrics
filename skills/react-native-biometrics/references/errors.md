@@ -14,7 +14,7 @@
 | Function | Failure arrives as | Notes |
 |---|---|---|
 | `simplePrompt`, `authenticateWithOptions` | Rejection, `error.code` | They resolve only on success, with `success: true`. `authenticateWithOptions` can add `authType`, and on Android `fallbackUsed` and `biometricStrength`. The `error` and `errorCode` fields on the result type are never filled. |
-| `createKeys`, `createKeysWithOptions` | Rejection, `error.code` | `KEY_ALREADY_EXISTS` on both platforms, only with `failIfExists: true`. Without it, a key that is already under the alias is replaced. `KEY_TYPE_NOT_SUPPORTED` on both when the device cannot create an `mldsa65` key; the old key is kept. Android uses `CREATE_KEYS_ERROR` for every other creation failure; the message says which. |
+| `createKeys`, `createKeysWithOptions` | Rejection, `error.code` | `KEY_ALREADY_EXISTS` on both platforms, only with `failIfExists: true`. Without it, a key that is already under the alias is replaced. `KEY_TYPE_NOT_SUPPORTED` on both when the device has no support for `mldsa65`; the old key is kept. When the Android Keystore cannot create any key at that moment, the code is `CREATE_KEYS_ERROR`, so a later attempt can succeed. Android uses `CREATE_KEYS_ERROR` for every other creation failure; the message says which. |
 | `deleteKeys` | Rejection, `error.code` | Resolves `{ success: true }` also when there was no key. It never resolves `success: false`. |
 | `getPublicKey` | Rejection, `error.code` | `KEY_NOT_FOUND` on both. iOS: `KEY_REQUIRES_AUTHENTICATION` for a protected key. |
 | `getAllKeys`, `configureKeyAlias` | Rejection, `error.code` | |

@@ -123,7 +123,7 @@ object BiometricUtils {
      * the device cannot generate one.
      */
     private fun probeSecurityLevel(algorithm: String): String? {
-        val alias = "ReactNativeBiometricsProbe.${UUID.randomUUID()}"
+        val alias = newProbeAlias()
         return try {
             val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
             // ML-DSA takes neither a key size nor a digest.
@@ -137,11 +137,17 @@ object BiometricUtils {
         } catch (e: Exception) {
             null
         } finally {
-            try {
-                KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(alias)
-            } catch (e: Exception) {
-                // Nothing to delete when the key was never generated.
-            }
+            deleteProbeKey(alias)
+        }
+    }
+
+    fun newProbeAlias(): String = "ReactNativeBiometricsProbe.${UUID.randomUUID()}"
+
+    fun deleteProbeKey(alias: String) {
+        try {
+            KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(alias)
+        } catch (e: Exception) {
+            // Nothing to delete when the key was never generated.
         }
     }
 

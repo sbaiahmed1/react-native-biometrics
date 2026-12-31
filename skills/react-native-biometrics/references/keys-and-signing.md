@@ -51,7 +51,7 @@ const { publicKey } = await createKeysWithOptions({
 
 Facts to design around:
 
-- **Creation replaces, and replacing destroys.** Without `failIfExists`, the old key under the alias is deleted before the new one is generated (on iOS, an `mldsa65` key is created first and then replaces the old one). If generation then fails, the app has no key at all. Create a key only after the steps that fail for ordinary reasons have passed, the password check above all. For "create once" flows, check `keyExists()` or pass `failIfExists: true`. Neither is a guarantee. `keyExists()` answers `false` when its lookup fails, and `failIfExists` rejects with `KEY_ALREADY_EXISTS` only when the library's own lookup finds the key.
+- **Creation replaces, and replacing destroys.** Without `failIfExists`, the old key under the alias is deleted before the new one is generated (creating an `mldsa65` key first checks that the device accepts it, so the old key survives a refusal). If generation then fails, the app has no key at all. Create a key only after the steps that fail for ordinary reasons have passed, the password check above all. For "create once" flows, check `keyExists()` or pass `failIfExists: true`. Neither is a guarantee. `keyExists()` answers `false` when its lookup fails, and `failIfExists` rejects with `KEY_ALREADY_EXISTS` only when the library's own lookup finds the key.
 - **Creation is silent.** No prompt appears. Authentication is required when the key is used.
 - **The settings are fixed at creation.** To change the key type, the strength or the fallback, delete and recreate the key, and register the new public key.
 - **`publicKey` is base64 X.509 SubjectPublicKeyInfo DER** on both platforms and for every key type. Send it to the server as it is.
@@ -129,7 +129,7 @@ const standard = base64url.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.cei
 
 ## Verifying on a server
 
-Node.js, for both key types, for `data` that was signed as UTF-8 text (the default):
+Node.js, for every key type, for `data` that was signed as UTF-8 text (the default):
 
 ```ts
 import { createPublicKey, verify } from 'node:crypto';
@@ -148,10 +148,11 @@ export function verifyDeviceSignature(
     format: 'der',
     type: 'spki',
   });
-  // SHA-256 with PKCS#1 v1.5 padding (RSA) or a DER-encoded ECDSA signature
-  // (EC): both are Node's defaults for these key types.
+  // ML-DSA signs the data without a separate hash, and needs Node.js 24.6 or later.
+  // For RSA (PKCS#1 v1.5) and EC (DER), Node's defaults match the library's signatures.
+  const digest = key.asymmetricKeyType === 'ml-dsa-65' ? null : 'sha256';
   return verify(
-    'sha256',
+    digest,
     Buffer.from(challenge, 'utf8'),
     key,
     Buffer.from(signatureBase64, 'base64')
