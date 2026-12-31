@@ -854,8 +854,11 @@ public class ReactNativeBiometricsImpl: NSObject {
       return
     }
     let deleteStatus = SecItemDelete(secKeyQuery as CFDictionary)
-    if deleteStatus != errSecSuccess && deleteStatus != errSecItemNotFound {
-      ReactNativeBiometricDebug.debugLog("Could not delete the key that the ML-DSA key replaced: status \(deleteStatus)")
+    guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else {
+      ReactNativeBiometricDebug.debugLog("createKeys failed - Could not delete the old key: status \(deleteStatus)")
+      _ = MLDSAKey.delete(keyTag)
+      handleError(.keyDeletionFailed, reject: reject)
+      return
     }
 
     updateStoredBiometricDomainState(

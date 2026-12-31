@@ -48,9 +48,18 @@ struct MLDSAKey: Codable {
 // MARK: - Secure Enclave
 
 extension MLDSAKey {
+  private static let supportLock = NSLock()
+  private static var isKnownToBeSupported = false
+
   /// Whether this device can create the key. Creates one and does not store it.
+  /// Only a success is remembered, because a failure can be temporary.
   static var isSupported: Bool {
-    return (try? create(authentication: .none, useBiometryCurrentSet: false)) != nil
+    supportLock.lock()
+    defer { supportLock.unlock() }
+    if !isKnownToBeSupported {
+      isKnownToBeSupported = (try? create(authentication: .none, useBiometryCurrentSet: false)) != nil
+    }
+    return isKnownToBeSupported
   }
 
   /// Creates a key in the Secure Enclave without storing it. Throws

@@ -1716,7 +1716,7 @@ describe('ML-DSA-65 keys', () => {
     );
   });
 
-  it('keeps the code when the device cannot create the key', async () => {
+  it('rejects with KEY_TYPE_NOT_SUPPORTED when the device cannot create the key', async () => {
     NativeBiometrics.createKeysWithOptions.mockRejectedValueOnce(
       Object.assign(new Error('not supported'), {
         code: 'KEY_TYPE_NOT_SUPPORTED',

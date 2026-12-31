@@ -425,6 +425,10 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
         null
       }
 
+      if (keyExists && actualKeyType == "mldsa65") {
+        rehearseMlDsaCreation(requireAuthentication, allowDeviceCredentials)
+      }
+
       if (keyExists) {
         debugLog("Key already exists, deleting existing key")
         keyStore.deleteEntry(actualKeyAlias)
@@ -643,6 +647,20 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
     } catch (e: Exception) {
       debugLog("createKeys failed - Unexpected error: ${e.message}")
       promise.reject("CREATE_KEYS_ERROR", "Failed to create keys: ${e.message}", e)
+    }
+  }
+
+  /**
+   * Creates and deletes a temporary key with the same settings, and throws when
+   * Keystore refuses it. Creating the real key first would not protect the old
+   * one, because Keystore deletes the alias when a generation fails.
+   */
+  private fun rehearseMlDsaCreation(requireAuthentication: Boolean, allowDeviceCredentials: Boolean) {
+    val alias = BiometricUtils.newProbeAlias()
+    try {
+      prepareMlDsaGenerator(alias, requireAuthentication, allowDeviceCredentials).generateKeyPair()
+    } finally {
+      BiometricUtils.deleteProbeKey(alias)
     }
   }
 

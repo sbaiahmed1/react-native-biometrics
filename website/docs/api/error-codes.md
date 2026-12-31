@@ -6,7 +6,7 @@ Error codes are platform-specific. iOS and Android often use different names for
 
 ## How codes are returned
 
-- **Rejected promise, code in `error.code`:** `simplePrompt()`, `authenticateWithOptions()`, `createKeys()`, `createKeysWithOptions()`, `deleteKeys()`, `getPublicKey()`, `isKeyValid()`, `getAllKeys()` and `configureKeyAlias()`.
+- **Rejected promise, code in `error.code`:** `simplePrompt()`, `authenticateWithOptions()`, `createKeys()`, `createKeysWithOptions()`, `deleteKeys()`, `getPublicKey()`, `isKeyValid()`, `getSupportedKeyTypes()`, `getAllKeys()` and `configureKeyAlias()`.
 - **Resolved result, code in `result.errorCode`:** `isSensorAvailable()` (with `available: false`), `signWithOptions()`, `verifyKeySignature()` and `sign()` (with `success: false`), and `getKeyAttributes()` on iOS.
 
 `validateKeyIntegrity()` and `validateSignature()` report failures only as an `error` message, without a code. On Android, `validateSignature()` resolves with `valid: false` and no `error` when the signature does not match.
@@ -126,7 +126,7 @@ On iOS, `isKeyValid()` can also reject with an authentication code such as `BIOM
 | Code | Description | Platform |
 |------|-------------|----------|
 | `KEY_ALREADY_EXISTS` | `createKeys()` with `failIfExists: true` found an existing key with the alias. | Both |
-| `KEY_TYPE_NOT_SUPPORTED` | `createKeys()`: the device can't create an `mldsa65` key. The existing key under the alias is kept. | Both |
+| `KEY_TYPE_NOT_SUPPORTED` | `createKeys()` and `createKeysWithOptions()`: the device doesn't support `mldsa65` keys. The existing key under the alias is kept. | Both |
 | `KEY_NOT_FOUND` | `getPublicKey()`: no key exists for the alias. | Both |
 | `CREATE_KEYS_ERROR` | Key creation failed: invalid key type or biometric strength, `allowDeviceCredentials` below API 30, no enrolled biometric, or a Keystore error. | Android |
 | `DELETE_KEYS_ERROR` | Key deletion failed or could not be verified. | Android |

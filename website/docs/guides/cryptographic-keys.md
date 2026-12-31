@@ -61,13 +61,13 @@ ML-DSA-65 is a signature algorithm designed to resist an attack by a large quant
 - Your security rules ask for post-quantum signatures.
 - A signature must still be trustworthy many years from now.
 
-For other apps, EC256 remains the better choice, because every supported device can create it.
+For other apps, EC256 remains the better choice, because more devices support it and its keys and signatures are much smaller.
 
 **What a device needs:**
 - **iOS**: iOS 26 or later, in an app built with Xcode 26 or later. The key is stored in the Secure Enclave.
 - **Android**: Android 17 or later, on a device whose Keystore supports ML-DSA. Not every Android 17 device does. The key is never in StrongBox.
 
-The library never replaces `mldsa65` with another key type. On a device without support, `createKeys()` rejects with `KEY_TYPE_NOT_SUPPORTED`, so check first and choose the other key type yourself:
+The library never replaces `mldsa65` with another key type. On a device without support, `createKeys()` rejects with `KEY_TYPE_NOT_SUPPORTED`, so check first and choose the other key type yourself. This example uses ML-DSA-65 only when the device keeps the key in secure hardware. Remove the `hardwareBacked` check to accept a software key too:
 
 ```javascript
 import {
