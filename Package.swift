@@ -18,6 +18,7 @@ let reactHeaders: [Target.Dependency] = [
 ]
 
 let swiftSources = [
+    "ios/MLDSAKey.swift",
     "ios/ReactNativeBiometrics.swift",
     "ios/ReactNativeBiometricsError.swift",
     "ios/ReactNativeBiometricDebug.swift",

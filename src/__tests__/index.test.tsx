@@ -1371,6 +1371,17 @@ describe('getSupportedKeyTypes', () => {
     expect(NativeBiometrics.getSupportedKeyTypes).toHaveBeenLastCalledWith();
   });
 
+  it('reports an ML-DSA key type outside StrongBox', async () => {
+    const types = [
+      { keyType: 'ec256', securityLevel: 'StrongBox', hardwareBacked: true },
+      { keyType: 'mldsa65', securityLevel: 'TEE', hardwareBacked: true },
+    ];
+    NativeBiometrics.getSupportedKeyTypes.mockResolvedValueOnce(types);
+
+    const result = await Biometrics.getSupportedKeyTypes();
+    expect(result.find((type) => type.keyType === 'mldsa65')).toEqual(types[1]);
+  });
+
   it('passes a native rejection through', async () => {
     NativeBiometrics.getSupportedKeyTypes.mockRejectedValueOnce(
       new Error('Keystore unavailable')
@@ -1680,5 +1691,56 @@ describe('Biometric Change Events', () => {
     Biometrics.unsubscribeFromBiometricChanges(subscription);
 
     expect(mockSubscription.remove).toHaveBeenCalled();
+  });
+});
+
+describe('ML-DSA-65 keys', () => {
+  const NativeBiometrics: any = jest.requireMock(
+    '../NativeReactNativeBiometrics'
+  );
+
+  it('passes the key type to createKeysWithOptions', async () => {
+    NativeBiometrics.createKeysWithOptions.mockResolvedValueOnce({
+      publicKey: 'spki',
+    });
+
+    await expect(
+      Biometrics.createKeysWithOptions({
+        keyAlias: 'pq',
+        keyType: 'mldsa65',
+        requireAuthentication: false,
+      })
+    ).resolves.toEqual({ publicKey: 'spki' });
+    expect(NativeBiometrics.createKeysWithOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyAlias: 'pq', keyType: 'mldsa65' })
+    );
+  });
+
+  it('keeps the code when the device cannot create the key', async () => {
+    NativeBiometrics.createKeysWithOptions.mockRejectedValueOnce(
+      Object.assign(new Error('not supported'), {
+        code: 'KEY_TYPE_NOT_SUPPORTED',
+      })
+    );
+
+    await expect(
+      Biometrics.createKeysWithOptions({ keyType: 'mldsa65' })
+    ).rejects.toMatchObject({ code: 'KEY_TYPE_NOT_SUPPORTED' });
+  });
+
+  it('passes the ML-DSA algorithm name to sign', async () => {
+    NativeBiometrics.signData.mockResolvedValueOnce({
+      success: true,
+      signature: 'sig',
+    });
+
+    await Biometrics.sign({
+      keyAlias: 'pq',
+      data: 'payload',
+      algorithm: Biometrics.SignatureAlgorithm.MLDSA65,
+    });
+    expect(NativeBiometrics.signData).toHaveBeenLastCalledWith(
+      expect.objectContaining({ algorithm: 'ML-DSA-65' })
+    );
   });
 });

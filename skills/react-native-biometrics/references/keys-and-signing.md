@@ -42,7 +42,7 @@ const { publicKey } = await createKeysWithOptions({
 | Option | Default | Effect |
 |---|---|---|
 | `keyAlias` | The configured or platform default | Name of the key. Always pass it. |
-| `keyType` | **`'ec256'` on iOS, `'rsa2048'` on Android** | Always pass it. `'ec256'` is the better default: on an iOS device only EC keys live in the Secure Enclave, and RSA keys sit in the ordinary Keychain. |
+| `keyType` | **`'ec256'` on iOS, `'rsa2048'` on Android** | Always pass it. `'ec256'` is the better default: on an iOS device only EC keys live in the Secure Enclave, and RSA keys sit in the ordinary Keychain. `'mldsa65'` (releases after 1.0.1) is post-quantum ML-DSA-65. Use it only when the user asks for post-quantum signatures, and check `getSupportedKeyTypes()` first: it needs iOS 26 with Xcode 26, or an Android 17 device whose Keystore supports it. Elsewhere creation rejects with `KEY_TYPE_NOT_SUPPORTED` and keeps the old key. |
 | `requireAuthentication` | `true` | `false` makes a prompt-free key; see below. |
 | `biometricStrength` | Unset | **iOS:** `Strong` binds the key to the biometrics enrolled now, so a later enrollment invalidates it. Unset or `Weak` lets any biometric enrolled later use the key. **Android:** no effect; a protected key always needs Class 3. |
 | `allowDeviceCredentials` | `false` | `true` lets the device passcode unlock the key as well. Android needs API 30 or later, otherwise creation rejects. Such a key is not invalidated by an enrollment change on either platform, and on iOS `biometricStrength` is ignored for it. |
@@ -51,10 +51,10 @@ const { publicKey } = await createKeysWithOptions({
 
 Facts to design around:
 
-- **Creation replaces, and replacing destroys.** Without `failIfExists`, the old key under the alias is deleted before the new one is generated. If generation then fails, the app has no key at all. Create a key only after the steps that fail for ordinary reasons have passed, the password check above all. For "create once" flows, check `keyExists()` or pass `failIfExists: true`. Neither is a guarantee. `keyExists()` answers `false` when its lookup fails, and `failIfExists` rejects with `KEY_ALREADY_EXISTS` only when the library's own lookup finds the key.
+- **Creation replaces, and replacing destroys.** Without `failIfExists`, the old key under the alias is deleted before the new one is generated (on iOS, an `mldsa65` key is created first and then replaces the old one). If generation then fails, the app has no key at all. Create a key only after the steps that fail for ordinary reasons have passed, the password check above all. For "create once" flows, check `keyExists()` or pass `failIfExists: true`. Neither is a guarantee. `keyExists()` answers `false` when its lookup fails, and `failIfExists` rejects with `KEY_ALREADY_EXISTS` only when the library's own lookup finds the key.
 - **Creation is silent.** No prompt appears. Authentication is required when the key is used.
 - **The settings are fixed at creation.** To change the key type, the strength or the fallback, delete and recreate the key, and register the new public key.
-- **`publicKey` is base64 X.509 SubjectPublicKeyInfo DER** on both platforms and for both key types. Send it to the server as it is.
+- **`publicKey` is base64 X.509 SubjectPublicKeyInfo DER** on both platforms and for every key type. Send it to the server as it is.
 - **Keep the public key from creation.** On iOS, `getPublicKey()` can reject with `KEY_REQUIRES_AUTHENTICATION` for a protected key.
 - **Android may put the key in StrongBox.** The library asks for StrongBox when the device has it, and creates the key again without StrongBox when that fails. It asks for no other hardware. A StrongBox key signs with SHA-256 only. To learn whether a key is hardware-backed, read `integrityChecks.hardwareBacked` from `validateKeyIntegrity()`.
 
@@ -115,7 +115,7 @@ if (result.success && result.signature) {
 | | Value |
 |---|---|
 | Bytes signed | `data` as UTF-8, or the decoded bytes when `inputEncoding` is `Base64` |
-| Digest | SHA-256. `sign()` can also use SHA-512 through `algorithm`. |
+| Digest | SHA-256. `sign()` can also use SHA-512 through `algorithm`. An `mldsa65` key signs the data without a separate hash: verify with `crypto.verify(null, ...)` in Node.js 24.6 or later. |
 | RSA keys | RSASSA-PKCS1-v1_5 (`SHA256withRSA`). No PSS. |
 | EC keys | ECDSA on P-256, signature as ASN.1 DER, not raw `r‖s` |
 | Signature string | Standard base64 with padding, one line. Not base64url. |

@@ -644,8 +644,16 @@ export type KeyCreationResult = {
   publicKey: string;
 };
 
-/** A key type that {@link createKeys} accepts. */
-export type KeyType = 'rsa2048' | 'ec256';
+/**
+ * A key type that {@link createKeys} accepts.
+ *
+ * 'mldsa65' is ML-DSA-65 (FIPS 204), a post-quantum signature. It needs iOS 26
+ * in an app built with Xcode 26 or later, or Android 17 on a device whose
+ * Keystore supports it. Elsewhere createKeys rejects with
+ * KEY_TYPE_NOT_SUPPORTED and keeps the existing key, so check
+ * {@link getSupportedKeyTypes} first.
+ */
+export type KeyType = 'rsa2048' | 'ec256' | 'mldsa65';
 
 /** One entry of {@link getSupportedKeyTypes}. */
 export type SupportedKeyType = {
@@ -656,7 +664,8 @@ export type SupportedKeyType = {
    * 'TEE' or 'Software', or 'Hardware' when Android 11 or earlier does not say
    * which hardware it is.
    *
-   * On Android this is the level with the default `useStrongBox: true`. A key
+   * On Android this is the level with the default `useStrongBox: true`.
+   * StrongBox does not support 'mldsa65', so that type reports 'TEE' at best. A key
    * that StrongBox fails to create is kept outside it, so check an existing
    * key with {@link validateKeyIntegrity}.
    */
@@ -718,7 +727,7 @@ export type CreateKeysOptions = {
 export type PublicKeyResult = {
   /** Base64-encoded X.509 SubjectPublicKeyInfo DER. */
   publicKey: string;
-  /** 'rsa2048' or 'ec256' when the platform can determine it. */
+  /** 'rsa2048', 'ec256' or 'mldsa65' when the platform can determine it. */
   keyType?: string;
 };
 
@@ -732,6 +741,7 @@ export type KeyIntegrityResult = {
   keyExists: boolean;
   keyAttributes?: {
     algorithm: string;
+    /** In bits. 0 for an ML-DSA-65 key, which has no size to choose. */
     keySize: number;
     creationDate?: string;
     securityLevel: string;
@@ -778,6 +788,8 @@ export enum SignatureAlgorithm {
   SHA512withRSA = 'SHA512withRSA',
   SHA256withECDSA = 'SHA256withECDSA',
   SHA512withECDSA = 'SHA512withECDSA',
+  /** The only algorithm of an 'mldsa65' key. It signs the data without a separate hash. */
+  MLDSA65 = 'ML-DSA-65',
 }
 
 /**
@@ -792,8 +804,8 @@ export type SignOptions = {
   inputEncoding?: InputEncoding;
   /**
    * Signature algorithm. Defaults to the SHA-256 variant matching the key
-   * type (SHA256withRSA for RSA keys, SHA256withECDSA for EC keys). Must
-   * match the key type: requesting an RSA algorithm on an EC key (or vice
+   * type (SHA256withRSA for RSA keys, SHA256withECDSA for EC keys), and
+   * ML-DSA-65 for 'mldsa65' keys. Must match the key type: requesting an RSA algorithm on an EC key (or vice
    * versa) fails with INVALID_ALGORITHM.
    */
   algorithm?: SignatureAlgorithm;
@@ -880,6 +892,7 @@ export type KeyAttributesResult = {
   exists: boolean;
   attributes?: {
     algorithm: string;
+    /** In bits. 0 for an ML-DSA-65 key, which has no size to choose. */
     keySize: number;
     purposes: string[];
     digests: string[];

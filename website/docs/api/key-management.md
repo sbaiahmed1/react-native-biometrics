@@ -2,7 +2,7 @@
 title: Key Management
 ---
 
-**Important note:** On iOS, RSA keys are stored in the regular Keychain, not in the Secure Enclave, so use an EC256 key for a hardware-backed key on iOS. On Android, both key types are stored in the Android Keystore, and the key type does not decide whether a key is hardware-backed. To check a key, read `integrityChecks.hardwareBacked` from [`validateKeyIntegrity()`](./key-integrity.md#validatekeyintegrity).
+**Important note:** On iOS, RSA keys are stored in the regular Keychain, not in the Secure Enclave, so use an EC256 key for a hardware-backed key on iOS. On Android, every key type is stored in the Android Keystore, and the key type does not decide whether a key is hardware-backed. To check a key, read `integrityChecks.hardwareBacked` from [`validateKeyIntegrity()`](./key-integrity.md#validatekeyintegrity).
 
 ## `getSupportedKeyTypes()`
 
@@ -14,7 +14,7 @@ Available in releases after 1.0.1.
 const getSupportedKeyTypes = (): Promise<SupportedKeyType[]> => {
 };
 
-type KeyType = 'ec256' | 'rsa2048';
+type KeyType = 'ec256' | 'rsa2048' | 'mldsa65';
 
 type SupportedKeyType = {
   keyType: KeyType;
@@ -34,6 +34,8 @@ type SupportedKeyType = {
 The list doesn't depend on enrollment, so call [`isSensorAvailable()`](./core-functions.md#issensoravailable) to check that the user can authenticate.
 
 On Android phones without StrongBox, the first call creates a temporary key of each type to read its level, then deletes it. That makes the first call slower than the next ones.
+
+`mldsa65` is in the list only when the device can create that key. StrongBox doesn't support it, so its level on Android is `TEE` or `Software`.
 
 On Android, the level is the one a key gets with the default `useStrongBox: true`. If StrongBox can't create a key, the library creates it outside StrongBox. To check a key that exists, read `integrityChecks.hardwareBacked` and `integrityChecks.strongBoxBacked` from [`validateKeyIntegrity()`](./key-integrity.md#validatekeyintegrity). That call shows a prompt when the key requires authentication.
 
@@ -63,7 +65,7 @@ Generates cryptographic keys for secure biometric operations. Optionally accepts
 ```typescript
 const createKeys = (
   keyAlias?: string,
-  keyType?: 'ec256' | 'rsa2048',
+  keyType?: 'ec256' | 'rsa2048' | 'mldsa65',
   biometricStrength?: BiometricStrength,
   allowDeviceCredentials?: boolean,
   failIfExists?: boolean
@@ -78,7 +80,7 @@ type KeyCreationResult = {
 **Parameters:**
 
 - `keyAlias` (optional): Custom key identifier. If not provided, uses the configured default alias.
-- `keyType` (optional): Type of cryptographic key to generate. Defaults to `'ec256'` on iOS and `'rsa2048'` on Android.
+- `keyType` (optional): Type of cryptographic key to generate. Defaults to `'ec256'` on iOS and `'rsa2048'` on Android. `'mldsa65'` is available in releases after 1.0.1 and only on some devices. Elsewhere the call rejects with `KEY_TYPE_NOT_SUPPORTED` and the existing key under the alias is kept. See [ML-DSA-65](../guides/cryptographic-keys.md#ml-dsa-65).
 - `biometricStrength` (optional): Uses `BiometricStrength.Strong` or `BiometricStrength.Weak`. On iOS, `Strong` binds new keys to `.biometryCurrentSet`; `Weak`/unset uses `.biometryAny` for backward compatibility. On Android, the value has no effect on the key.
 - `allowDeviceCredentials` (optional, default `false`): When `true`, the key can be unlocked by biometrics OR device credentials (PIN/passcode). On iOS this uses `.userPresence` to allow passcode fallback; on Android this requires API 30+.
 - `failIfExists` (optional, default `false`): When `true`, rejects with `KEY_ALREADY_EXISTS` if a key with the alias already exists instead of overwriting it.
@@ -126,7 +128,7 @@ Options-object variant of `createKeys` with two additional options. `requireAuth
 ```typescript
 const createKeysWithOptions = (options?: {
   keyAlias?: string;
-  keyType?: 'ec256' | 'rsa2048';
+  keyType?: 'ec256' | 'rsa2048' | 'mldsa65';
   requireAuthentication?: boolean;   // default true (same behavior as createKeys)
   biometricStrength?: BiometricStrength;   // ignored when requireAuthentication is false
   allowDeviceCredentials?: boolean;        // ignored when requireAuthentication is false
@@ -232,12 +234,12 @@ async function getSignInOption() {
 
 ## `getPublicKey()`
 
-Retrieves the public key without triggering any biometric prompt. Like the `publicKey` returned by `createKeys`, the result is base64-encoded **X.509 SubjectPublicKeyInfo DER on both platforms and for both key types**, so, once base64-decoded, it can be consumed directly by standard tooling (`openssl pkey -pubin -inform DER`). Rejects with `KEY_NOT_FOUND` if no key exists. On iOS, a biometric-gated key may reject with `KEY_REQUIRES_AUTHENTICATION` — the Keychain can refuse even a non-interactive lookup of an auth-bound key — so for those keys capture the `publicKey` returned by `createKeys` at creation time instead (Android is unaffected).
+Retrieves the public key without triggering any biometric prompt. Like the `publicKey` returned by `createKeys`, the result is base64-encoded **X.509 SubjectPublicKeyInfo DER on both platforms and for every key type**, so, once base64-decoded, it can be consumed directly by standard tooling (`openssl pkey -pubin -inform DER`). Rejects with `KEY_NOT_FOUND` if no key exists. On iOS, a biometric-gated key may reject with `KEY_REQUIRES_AUTHENTICATION` — the Keychain can refuse even a non-interactive lookup of an auth-bound key — so for those keys capture the `publicKey` returned by `createKeys` at creation time instead (Android is unaffected).
 
 ```typescript
 const getPublicKey = (keyAlias?: string): Promise<{
   publicKey: string;   // Base64 X.509 SPKI DER
-  keyType?: string;    // 'rsa2048' | 'ec256'
+  keyType?: string;    // 'rsa2048' | 'ec256' | 'mldsa65'
 }> => {
 };
 ```
@@ -251,7 +253,7 @@ const sign = (options: {
   keyAlias?: string;
   data: string;
   inputEncoding?: InputEncoding;      // 'utf8' (default) | 'base64'
-  algorithm?: SignatureAlgorithm;     // defaults to the SHA-256 variant for the key type
+  algorithm?: SignatureAlgorithm;     // defaults to the algorithm for the key type, with SHA-256 for RSA and EC
 }): Promise<SignatureResult> => {
 };
 
@@ -260,6 +262,7 @@ enum SignatureAlgorithm {
   SHA512withRSA = 'SHA512withRSA',
   SHA256withECDSA = 'SHA256withECDSA',
   SHA512withECDSA = 'SHA512withECDSA',
+  MLDSA65 = 'ML-DSA-65',
 }
 ```
 

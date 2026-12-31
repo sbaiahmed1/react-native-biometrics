@@ -56,10 +56,11 @@ public func resolveSignatureAlgorithm(for keyRef: SecKey, requested: String?) ->
   case ("SHA512withECDSA", false):
     return .algorithm(.ecdsaSignatureMessageX962SHA512)
   case ("SHA256withRSA", false), ("SHA512withRSA", false),
-       ("SHA256withECDSA", true), ("SHA512withECDSA", true):
+       ("SHA256withECDSA", true), ("SHA512withECDSA", true),
+       (MLDSAKey.algorithm, _):
     return .invalid(message: "Algorithm \(requested) does not match the key type")
   default:
-    return .invalid(message: "Unsupported algorithm: \(requested). Supported: SHA256withRSA, SHA512withRSA, SHA256withECDSA, SHA512withECDSA")
+    return .invalid(message: "Unsupported algorithm: \(requested). Supported: SHA256withRSA, SHA512withRSA, SHA256withECDSA, SHA512withECDSA, ML-DSA-65")
   }
 }
 
@@ -280,6 +281,13 @@ public func supportedKeyTypes() -> [[String: Any]] {
   }
   #endif
   types.append(["keyType": "rsa2048", "securityLevel": "Software", "hardwareBacked": false])
+  if MLDSAKey.isSupported {
+    types.append([
+      "keyType": MLDSAKey.keyType,
+      "securityLevel": MLDSAKey.isHardwareBacked ? "SecureEnclave" : "Software",
+      "hardwareBacked": MLDSAKey.isHardwareBacked
+    ])
+  }
   return types
 }
 
@@ -431,6 +439,22 @@ private func derLength(_ length: Int) -> [UInt8] {
 }
 
 /**
+ * Wraps a public key in an X.509 SubjectPublicKeyInfo DER envelope.
+ */
+func encodeSPKI(algorithmIdentifier: [UInt8], publicKey: Data) -> Data {
+  var bitString: [UInt8] = [0x03]
+  bitString += derLength(publicKey.count + 1)
+  bitString.append(0x00)  // unused bits
+  bitString += [UInt8](publicKey)
+
+  var spki: [UInt8] = [0x30]
+  spki += derLength(algorithmIdentifier.count + bitString.count)
+  spki += algorithmIdentifier
+  spki += bitString
+  return Data(spki)
+}
+
+/**
  * Exports a public key as base64 X.509 SubjectPublicKeyInfo DER for all key
  * types. EC P-256 reuses the fixed SPKI header; RSA wraps the PKCS#1 output
  * of SecKeyCopyExternalRepresentation in a computed SPKI envelope:
@@ -478,18 +502,10 @@ public func exportPublicKeyToSPKIBase64(_ publicKey: SecKey) -> String? {
     0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01,  // 1.2.840.113549.1.1.1 (rsaEncryption)
     0x05, 0x00         // NULL
   ]
-  var bitString: [UInt8] = [0x03]
-  bitString += derLength(rawKeyData.count + 1)
-  bitString.append(0x00)  // unused bits
-  bitString += [UInt8](rawKeyData)
-
-  var spki: [UInt8] = [0x30]
-  spki += derLength(rsaAlgorithmIdentifier.count + bitString.count)
-  spki += rsaAlgorithmIdentifier
-  spki += bitString
+  let spki = encodeSPKI(algorithmIdentifier: rsaAlgorithmIdentifier, publicKey: rawKeyData)
 
   ReactNativeBiometricDebug.debugLog("Exported RSA public key as SPKI (\(spki.count) bytes)")
-  return Data(spki).base64EncodedString()
+  return spki.base64EncodedString()
 }
 
 #if targetEnvironment(simulator)

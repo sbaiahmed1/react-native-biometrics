@@ -126,6 +126,7 @@ On iOS, `isKeyValid()` can also reject with an authentication code such as `BIOM
 | Code | Description | Platform |
 |------|-------------|----------|
 | `KEY_ALREADY_EXISTS` | `createKeys()` with `failIfExists: true` found an existing key with the alias. | Both |
+| `KEY_TYPE_NOT_SUPPORTED` | `createKeys()`: the device can't create an `mldsa65` key. The existing key under the alias is kept. | Both |
 | `KEY_NOT_FOUND` | `getPublicKey()`: no key exists for the alias. | Both |
 | `CREATE_KEYS_ERROR` | Key creation failed: invalid key type or biometric strength, `allowDeviceCredentials` below API 30, no enrolled biometric, or a Keystore error. | Android |
 | `DELETE_KEYS_ERROR` | Key deletion failed or could not be verified. | Android |
