@@ -12,9 +12,12 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import java.security.KeyFactory
+import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.interfaces.ECKey
 import java.security.interfaces.RSAKey
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Utility functions for React Native Biometrics Android implementation
@@ -62,6 +65,56 @@ object BiometricUtils {
      */
     fun isStrongBoxAvailable(context: Context): Boolean {
         return context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_STRONGBOX_KEYSTORE)
+    }
+
+    private val KEY_TYPES = listOf(
+        "ec256" to KeyProperties.KEY_ALGORITHM_EC,
+        "rsa2048" to KeyProperties.KEY_ALGORITHM_RSA
+    )
+
+    // Measured levels by algorithm. They do not change while the app runs.
+    private val probedLevels = ConcurrentHashMap<String, String>()
+
+    /**
+     * Returns the key types createKeys can create on this device, each with the
+     * security level a new key gets by default.
+     */
+    fun getSupportedKeyTypes(context: Context): List<Pair<String, String>> {
+        // FEATURE_HARDWARE_KEYSTORE proves nothing: the emulator declares it with software keys.
+        val strongBox = isStrongBoxAvailable(context)
+        return KEY_TYPES.mapNotNull { (keyType, algorithm) ->
+            val level = if (strongBox) {
+                "StrongBox"
+            } else {
+                probedLevels[algorithm] ?: probeSecurityLevel(algorithm)?.also { probedLevels[algorithm] = it }
+            }
+            level?.let { keyType to it }
+        }
+    }
+
+    /**
+     * Generates a temporary key to read its security level. Returns null when
+     * the device cannot generate one.
+     */
+    private fun probeSecurityLevel(algorithm: String): String? {
+        val alias = "ReactNativeBiometricsProbe.${UUID.randomUUID()}"
+        return try {
+            val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
+                .setKeySize(if (algorithm == KeyProperties.KEY_ALGORITHM_RSA) 2048 else 256)
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .build()
+            val generator = KeyPairGenerator.getInstance(algorithm, "AndroidKeyStore")
+            generator.initialize(spec)
+            isHardwareBacked(generator.generateKeyPair().private)
+        } catch (e: Exception) {
+            null
+        } finally {
+            try {
+                KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(alias)
+            } catch (e: Exception) {
+                // Nothing to delete when the key was never generated.
+            }
+        }
     }
 
     /**

@@ -137,6 +137,11 @@ class ReactNativeBiometricsModule(reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
+  override fun getSupportedKeyTypes(promise: Promise) {
+    sharedImpl.getSupportedKeyTypes(promise)
+  }
+
+  @ReactMethod
   override fun getDeviceIntegrityStatus(promise: Promise) {
     sharedImpl.getDeviceIntegrityStatus(promise)
   }

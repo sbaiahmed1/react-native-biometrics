@@ -115,7 +115,7 @@ export function authenticateWithOptions(
 
 export function createKeys(
   keyAlias?: string,
-  keyType?: 'rsa2048' | 'ec256',
+  keyType?: KeyType,
   biometricStrength?: BiometricStrength,
   allowDeviceCredentials?: boolean,
   failIfExists?: boolean
@@ -137,6 +137,29 @@ export function createKeys(
         allowDeviceCredentials ?? false,
         failIfExists ?? false
       )
+  );
+}
+
+/**
+ * Lists the key types that {@link createKeys} can create on this device, and
+ * how each key would be protected. It never prompts, and it does not check
+ * that biometrics are enrolled: use {@link isSensorAvailable} for that.
+ *
+ * @example
+ * const types = await getSupportedKeyTypes();
+ * const ec = types.find((type) => type.keyType === 'ec256');
+ * if (ec?.hardwareBacked) {
+ *   await createKeysWithOptions({ keyType: 'ec256' });
+ * }
+ */
+export function getSupportedKeyTypes(): Promise<SupportedKeyType[]> {
+  return logged(
+    'getSupportedKeyTypes',
+    undefined,
+    () =>
+      ReactNativeBiometrics.getSupportedKeyTypes() as Promise<
+        SupportedKeyType[]
+      >
   );
 }
 
@@ -621,14 +644,40 @@ export type KeyCreationResult = {
   publicKey: string;
 };
 
+/** A key type that {@link createKeys} accepts. */
+export type KeyType = 'rsa2048' | 'ec256';
+
+/** One entry of {@link getSupportedKeyTypes}. */
+export type SupportedKeyType = {
+  keyType: KeyType;
+  /**
+   * Where a new key of this type is kept. iOS reports 'SecureEnclave', or
+   * 'Software' for a key in the regular Keychain. Android reports 'StrongBox',
+   * 'TEE' or 'Software', or 'Hardware' when Android 11 or earlier does not say
+   * which hardware it is.
+   *
+   * On Android this is the level with the default `useStrongBox: true`. A key
+   * that StrongBox fails to create is kept outside it, so check an existing
+   * key with {@link validateKeyIntegrity}.
+   */
+  securityLevel:
+    | 'SecureEnclave'
+    | 'StrongBox'
+    | 'TEE'
+    | 'Hardware'
+    | 'Software';
+  /** False only when `securityLevel` is 'Software'. */
+  hardwareBacked: boolean;
+};
+
 /**
  * Options for {@link createKeysWithOptions}.
  */
 export type CreateKeysOptions = {
   /** The key alias. Defaults to the configured alias. */
   keyAlias?: string;
-  /** Key type: 'rsa2048' or 'ec256'. Platform default applies when omitted. */
-  keyType?: 'rsa2048' | 'ec256';
+  /** Defaults to 'ec256' on iOS and 'rsa2048' on Android. */
+  keyType?: KeyType;
   /**
    * When true (default), using the private key requires user authentication —
    * the existing biometric-gated behavior. When false, the key is created

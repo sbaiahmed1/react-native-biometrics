@@ -42,6 +42,7 @@ typedef void (^RNBPromiseRejectBlock)(NSString *_Nullable code, NSString *_Nulla
 - (void)sha256:(NSString * _Nonnull)data inputEncoding:(NSString * _Nullable)inputEncoding resolver:(RNBPromiseResolveBlock)resolve rejecter:(RNBPromiseRejectBlock)reject;
 - (void)getKeyAttributes:(NSString * _Nullable)keyAlias resolver:(RNBPromiseResolveBlock)resolve rejecter:(RNBPromiseRejectBlock)reject;
 - (void)isKeyValid:(NSString * _Nullable)keyAlias resolver:(RNBPromiseResolveBlock)resolve rejecter:(RNBPromiseRejectBlock)reject;
+- (void)getSupportedKeyTypes:(RNBPromiseResolveBlock)resolver rejecter:(RNBPromiseRejectBlock)reject;
 - (void)getDeviceIntegrityStatus:(RNBPromiseResolveBlock)resolver rejecter:(RNBPromiseRejectBlock)reject;
 @end
 

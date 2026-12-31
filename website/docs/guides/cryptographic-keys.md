@@ -70,6 +70,19 @@ Each platform uses the key type that best leverages its security capabilities:
 | Android | RSA2048 (default) | Android Keystore | Depends on the device. Read `integrityChecks.hardwareBacked` from `validateKeyIntegrity()` |
 | Android | EC256 | Android Keystore | Depends on the device. Read `integrityChecks.hardwareBacked` from `validateKeyIntegrity()` |
 
+In releases after 1.0.1, [`getSupportedKeyTypes()`](../api/key-management.md#getsupportedkeytypes) returns this information for the device the app runs on.
+
+### Platform Limits on Key Types
+
+Phones limit which keys their secure hardware can hold:
+
+- **iOS**: The Secure Enclave supports P-256 and no other elliptic curve. It doesn't support RSA.
+- **Android**: StrongBox supports RSA 2048 and P-256. It rejects larger elliptic curves such as P-384.
+
+A P-384 key would lose the Secure Enclave on iOS and StrongBox on Android, so the library doesn't offer one.
+
+Neither EC256 nor RSA2048 resists an attack by a large quantum computer. iOS 26 and Android 17 add ML-DSA, a signature algorithm designed to resist one. The library doesn't support ML-DSA keys yet. [Issue #123](https://github.com/sbaiahmed1/react-native-biometrics/issues/123) tracks that work.
+
 ## Advanced Usage Patterns
 
 ### Explicit Key Type Selection

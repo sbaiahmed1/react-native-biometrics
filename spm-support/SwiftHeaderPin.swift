@@ -38,5 +38,6 @@ private let _swiftHeaderSelectors: [Selector] = [
   #selector(ReactNativeBiometricsImpl.sha256(_:inputEncoding:resolver:rejecter:)),
   #selector(ReactNativeBiometricsImpl.getKeyAttributes(_:resolver:rejecter:)),
   #selector(ReactNativeBiometricsImpl.isKeyValid(_:resolver:rejecter:)),
+  #selector(ReactNativeBiometricsImpl.getSupportedKeyTypes(_:rejecter:)),
   #selector(ReactNativeBiometricsImpl.getDeviceIntegrityStatus(_:rejecter:)),
 ]

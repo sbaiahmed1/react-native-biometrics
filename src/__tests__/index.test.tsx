@@ -151,6 +151,7 @@ jest.mock('../NativeReactNativeBiometrics', () => ({
     Promise.resolve({ publicKey: 'mockSpkiKey', keyType: 'rsa2048' })
   ),
   isKeyValid: jest.fn(() => Promise.resolve(true)),
+  getSupportedKeyTypes: jest.fn(() => Promise.resolve([])),
   signData: jest.fn(() =>
     Promise.resolve({ success: true, signature: 'mockSig' })
   ),
@@ -203,6 +204,7 @@ const createMockNative = (overrides = {}) => ({
     Promise.resolve({ publicKey: 'mockSpkiKey', keyType: 'rsa2048' })
   ),
   isKeyValid: jest.fn(() => Promise.resolve(true)),
+  getSupportedKeyTypes: jest.fn(() => Promise.resolve([])),
   signData: jest.fn(() =>
     Promise.resolve({ success: true, signature: 'mockSig' })
   ),
@@ -1350,6 +1352,33 @@ describe('ReactNativeBiometrics', () => {
       });
       expect(warnSpy).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('getSupportedKeyTypes', () => {
+  const NativeBiometrics: any = jest.requireMock(
+    '../NativeReactNativeBiometrics'
+  );
+
+  it('returns the list the native module reports', async () => {
+    const types = [
+      { keyType: 'ec256', securityLevel: 'StrongBox', hardwareBacked: true },
+      { keyType: 'rsa2048', securityLevel: 'StrongBox', hardwareBacked: true },
+    ];
+    NativeBiometrics.getSupportedKeyTypes.mockResolvedValueOnce(types);
+
+    await expect(Biometrics.getSupportedKeyTypes()).resolves.toEqual(types);
+    expect(NativeBiometrics.getSupportedKeyTypes).toHaveBeenLastCalledWith();
+  });
+
+  it('passes a native rejection through', async () => {
+    NativeBiometrics.getSupportedKeyTypes.mockRejectedValueOnce(
+      new Error('Keystore unavailable')
+    );
+
+    await expect(Biometrics.getSupportedKeyTypes()).rejects.toThrow(
+      'Keystore unavailable'
+    );
   });
 });
 

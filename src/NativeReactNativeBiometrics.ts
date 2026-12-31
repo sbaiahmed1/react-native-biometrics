@@ -192,6 +192,13 @@ export interface Spec extends TurboModule {
   }>;
   // Resolves false for a missing or permanently invalidated key; never prompts.
   isKeyValid(keyAlias?: string | null): Promise<boolean>;
+  getSupportedKeyTypes(): Promise<
+    Array<{
+      keyType: string;
+      securityLevel: string;
+      hardwareBacked: boolean;
+    }>
+  >;
   // Debugging utilities
   getDiagnosticInfo(): Promise<{
     platform: string;

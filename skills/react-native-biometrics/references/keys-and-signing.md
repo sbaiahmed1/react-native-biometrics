@@ -18,6 +18,7 @@
 
 | Task | Function | Prompts? |
 |---|---|---|
+| Which key types can this device create, and are they hardware-backed | `getSupportedKeyTypes()` (releases after 1.0.1) | No |
 | Create a key | `createKeysWithOptions(options)` | No |
 | Is there a key under this alias | `keyExists(alias)` | No |
 | Can the key still sign | `isKeyValid(alias)` (releases after 1.0.0) | No |

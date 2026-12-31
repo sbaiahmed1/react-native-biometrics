@@ -119,7 +119,7 @@ On iOS, `signWithOptions()`, `verifyKeySignature()` and `sign()` reject with `DA
 
 ## Key management codes
 
-`createKeys()`, `createKeysWithOptions()`, `deleteKeys()`, `getPublicKey()`, `isKeyValid()`, `getAllKeys()` and `configureKeyAlias()` reject with these codes.
+`createKeys()`, `createKeysWithOptions()`, `deleteKeys()`, `getPublicKey()`, `isKeyValid()`, `getSupportedKeyTypes()`, `getAllKeys()` and `configureKeyAlias()` reject with these codes.
 
 On iOS, `isKeyValid()` can also reject with an authentication code such as `BIOMETRY_LOCKOUT` or `BIOMETRY_NOT_AVAILABLE`. That happens while iOS can't report the enrolled biometrics, for a key that an enrollment change can invalidate. [`isKeyValid()`](./key-management.md#iskeyvalid) lists those keys.
 
@@ -131,6 +131,7 @@ On iOS, `isKeyValid()` can also reject with an authentication code such as `BIOM
 | `DELETE_KEYS_ERROR` | Key deletion failed or could not be verified. | Android |
 | `GET_PUBLIC_KEY_ERROR` | Reading the public key failed. | Android |
 | `IS_KEY_VALID_ERROR` | `isKeyValid()`: the Keystore could not report the state of the key. The key may still be valid, so retry later. | Android |
+| `GET_SUPPORTED_KEY_TYPES_ERROR` | `getSupportedKeyTypes()`: reading the key types failed. | Android |
 | `GET_ALL_KEYS_ERROR` | Listing keys failed. | Android |
 | `INVALID_KEY_ALIAS` | `configureKeyAlias()` was called with an empty alias. | Android |
 | `INVALID_PARAMETERS` | `createKeys()`: unsupported key type or biometric strength. | iOS |
