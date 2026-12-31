@@ -1775,6 +1775,14 @@ public class ReactNativeBiometricsImpl: NSObject {
   }
   
   @objc
+  public func getSupportedKeyTypes(_ resolver: @escaping PromiseResolveBlock,
+                                rejecter reject: @escaping PromiseRejectBlock) {
+    let keyTypes = supportedKeyTypes()
+    ReactNativeBiometricDebug.debugLog("getSupportedKeyTypes completed: \(keyTypes)")
+    resolver(keyTypes)
+  }
+
+  @objc
   public func getDeviceIntegrityStatus(_ resolver: @escaping PromiseResolveBlock,
                                 rejecter reject: @escaping PromiseRejectBlock) {
     ReactNativeBiometricDebug.debugLog("getDeviceIntegrityStatus called")

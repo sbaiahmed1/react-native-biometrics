@@ -9,6 +9,7 @@ import {
   getDefaultKeyAlias,
   getKeyAttributes,
   getPublicKey,
+  getSupportedKeyTypes,
   isKeyValid,
   keyExists,
   sign,
@@ -16,6 +17,7 @@ import {
   validateKeyIntegrity,
   validateSignature,
   verifyKeySignature,
+  type KeyType,
 } from '@sbaiahmed1/react-native-biometrics';
 import { useResults, type Outcome } from '../results';
 import { space } from '../theme';
@@ -34,8 +36,6 @@ import {
 const NO_AUTH_KEY = 'example-noauth-signing-key';
 const BIOMETRIC_KEY = 'example-biometric-key';
 const NO_AUTH_PAYLOAD = 'payload signed without a biometric prompt';
-
-type KeyType = 'ec256' | 'rsa2048';
 
 /**
  * What the card shows about the key under one alias. A key can exist and
@@ -573,6 +573,21 @@ export default function KeysScreen({
             ]}
           />
         </View>
+        <Row
+          title="List the supported key types"
+          api="getSupportedKeyTypes()"
+          onPress={() =>
+            run('getSupportedKeyTypes()', async () => {
+              const types = await getSupportedKeyTypes();
+              return {
+                title: types
+                  .map((type) => `${type.keyType}: ${type.securityLevel}`)
+                  .join(', '),
+                data: types,
+              };
+            })
+          }
+        />
         <Field label="Payload" value={payload} onChangeText={setPayload} />
         <Row
           title="Make it the default alias"

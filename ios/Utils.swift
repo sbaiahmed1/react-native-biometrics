@@ -1,4 +1,5 @@
 // MARK: - Helper Methods
+import CryptoKit
 import Foundation
 import Security
 import LocalAuthentication
@@ -262,6 +263,24 @@ public func createBiometricAccessControl(
 public enum BiometricKeyType {
   case rsa2048
   case ec256
+}
+
+/**
+ * The key types createKeys can create on this device, and where it keeps them.
+ */
+public func supportedKeyTypes() -> [[String: Any]] {
+  var types: [[String: Any]] = []
+  #if targetEnvironment(simulator)
+  // The simulator reports a Secure Enclave, but its EC keys are created in the Keychain.
+  types.append(["keyType": "ec256", "securityLevel": "Software", "hardwareBacked": false])
+  #else
+  // On a device, EC keys are only ever created in the Secure Enclave.
+  if SecureEnclave.isAvailable {
+    types.append(["keyType": "ec256", "securityLevel": "SecureEnclave", "hardwareBacked": true])
+  }
+  #endif
+  types.append(["keyType": "rsa2048", "securityLevel": "Software", "hardwareBacked": false])
+  return types
 }
 
 /**

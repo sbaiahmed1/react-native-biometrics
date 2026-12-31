@@ -144,6 +144,7 @@ jest.mock('@sbaiahmed1/react-native-biometrics', () => {
     authenticateWithOptions: resolves({ success: true }),
     createKeys: resolves({ publicKey: 'BASE64_SPKI_DER' }),
     createKeysWithOptions: resolves({ publicKey: 'BASE64_SPKI_DER' }),
+    getSupportedKeyTypes: resolves([{ keyType: 'ec256', securityLevel: 'SecureEnclave', hardwareBacked: true }]), // releases after 1.0.1
     keyExists: resolves(true),
     isKeyValid: resolves(true), // releases after 1.0.0
     getPublicKey: resolves({ publicKey: 'BASE64_SPKI_DER', keyType: 'ec256' }),

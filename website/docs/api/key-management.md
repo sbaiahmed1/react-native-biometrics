@@ -4,6 +4,58 @@ title: Key Management
 
 **Important note:** On iOS, RSA keys are stored in the regular Keychain, not in the Secure Enclave, so use an EC256 key for a hardware-backed key on iOS. On Android, both key types are stored in the Android Keystore, and the key type does not decide whether a key is hardware-backed. To check a key, read `integrityChecks.hardwareBacked` from [`validateKeyIntegrity()`](./key-integrity.md#validatekeyintegrity).
 
+## `getSupportedKeyTypes()`
+
+Lists the key types that `createKeys()` can create on the device, and how each key would be protected. It never shows a prompt.
+
+Available in releases after 1.0.1.
+
+```typescript
+const getSupportedKeyTypes = (): Promise<SupportedKeyType[]> => {
+};
+
+type KeyType = 'ec256' | 'rsa2048';
+
+type SupportedKeyType = {
+  keyType: KeyType;
+  securityLevel: 'SecureEnclave' | 'StrongBox' | 'TEE' | 'Hardware' | 'Software';
+  hardwareBacked: boolean;   // false only for 'Software'
+};
+```
+
+| `securityLevel` | Meaning |
+|-----------------|---------|
+| `SecureEnclave` | iOS keeps the key in the Secure Enclave. |
+| `StrongBox` | Android keeps the key in a separate security chip. |
+| `TEE` | Android keeps the key in the secure area of the main processor. |
+| `Hardware` | Android 11 or earlier keeps the key in secure hardware, but doesn't say which kind. |
+| `Software` | The key has no hardware protection. RSA keys on iOS and every key on the iOS Simulator are in this group. |
+
+The list doesn't depend on enrollment, so call [`isSensorAvailable()`](./core-functions.md#issensoravailable) to check that the user can authenticate.
+
+On Android phones without StrongBox, the first call creates a temporary key of each type to read its level, then deletes it. That makes the first call slower than the next ones.
+
+On Android, the level is the one a key gets with the default `useStrongBox: true`. If StrongBox can't create a key, the library creates it outside StrongBox. To check a key that exists, read `integrityChecks.hardwareBacked` and `integrityChecks.strongBoxBacked` from [`validateKeyIntegrity()`](./key-integrity.md#validatekeyintegrity). That call shows a prompt when the key requires authentication.
+
+**Example:**
+
+```javascript
+import {
+  createKeysWithOptions,
+  getSupportedKeyTypes,
+} from '@sbaiahmed1/react-native-biometrics';
+
+async function createHardwareKey() {
+  const types = await getSupportedKeyTypes();
+  const ec = types.find((type) => type.keyType === 'ec256');
+
+  if (!ec?.hardwareBacked) {
+    throw new Error('This device has no secure hardware for the key');
+  }
+  return createKeysWithOptions({ keyType: 'ec256' });
+}
+```
+
 ## `createKeys()`
 
 Generates cryptographic keys for secure biometric operations. Optionally accepts a custom key alias, key type, and additional options.

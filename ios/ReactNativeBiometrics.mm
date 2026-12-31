@@ -289,6 +289,11 @@ RCT_EXPORT_MODULE()
   [_impl setDebugMode:enabled resolver:resolve rejecter:reject];
 }
 
+- (void)getSupportedKeyTypes:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  [_impl getSupportedKeyTypes:resolve rejecter:reject];
+}
+
 - (void)getDeviceIntegrityStatus:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
 {
   [_impl getDeviceIntegrityStatus:resolve rejecter:reject];

@@ -1943,6 +1943,29 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
     }
   }
 
+  fun getSupportedKeyTypes(promise: Promise) {
+    debugLog("getSupportedKeyTypes called")
+
+    // May generate test keys, which is slow, so keep it off the RN module thread.
+    Thread {
+      try {
+        val keyTypes = Arguments.createArray()
+        for ((keyType, securityLevel) in BiometricUtils.getSupportedKeyTypes(context)) {
+          debugLog("getSupportedKeyTypes - $keyType: $securityLevel")
+          val entry = Arguments.createMap()
+          entry.putString("keyType", keyType)
+          entry.putString("securityLevel", securityLevel)
+          entry.putBoolean("hardwareBacked", securityLevel != "Software")
+          keyTypes.pushMap(entry)
+        }
+        promise.resolve(keyTypes)
+      } catch (e: Exception) {
+        debugLog("getSupportedKeyTypes failed - ${e.message}")
+        promise.reject("GET_SUPPORTED_KEY_TYPES_ERROR", "Failed to get supported key types: ${e.message}", e)
+      }
+    }.start()
+  }
+
   fun getDeviceIntegrityStatus(promise: Promise) {
     debugLog("getDeviceIntegrityStatus called")
 

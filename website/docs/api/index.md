@@ -24,6 +24,7 @@ Complete reference for every function exported by `@sbaiahmed1/react-native-biom
 
 | Function | Description |
 |----------|-------------|
+| [`getSupportedKeyTypes()`](./key-management.md#getsupportedkeytypes) | List the key types the device can create, and how each is protected |
 | [`createKeys()`](./key-management.md#createkeys) | Generate cryptographic keys for biometric operations |
 | [`createKeysWithOptions()`](./key-management.md#createkeyswithoptions) | Options-object variant, including prompt-free keys |
 | [`keyExists()`](./key-management.md#keyexists) | Check whether a key exists without prompting |
