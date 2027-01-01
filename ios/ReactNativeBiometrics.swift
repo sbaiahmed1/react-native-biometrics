@@ -695,7 +695,7 @@ public class ReactNativeBiometricsImpl: NSObject {
 
     // Check if key already exists when failIfExists is true
     if failIfKeyExists {
-      if let error = MLDSAKey.existenceError(MLDSAKey.find(keyTag).status) {
+      if let error = MLDSAKey.find(keyTag).existenceError {
         ReactNativeBiometricDebug.debugLog("createKeys failed - Lookup for tag '\(keyTag)': \(error)")
         handleError(error, reject: reject)
         return
@@ -824,7 +824,7 @@ public class ReactNativeBiometricsImpl: NSObject {
 
     if failIfExists {
       let secKeyStatus = SecItemCopyMatching(secKeyQuery as CFDictionary, nil)
-      if let error = MLDSAKey.existenceError(secKeyStatus) ?? MLDSAKey.existenceError(MLDSAKey.find(keyTag).status) {
+      if let error = MLDSAKey.existenceError(secKeyStatus) ?? MLDSAKey.find(keyTag).existenceError {
         ReactNativeBiometricDebug.debugLog("createKeys failed - Lookup for tag '\(keyTag)': \(error)")
         handleError(error, reject: reject)
         return
@@ -852,10 +852,10 @@ public class ReactNativeBiometricsImpl: NSObject {
       handleError(error as? ReactNativeBiometricsError ?? .keyCreationFailed, reject: reject)
       return
     }
-    let storeStatus = key.store(as: keyTag)
+    let storeStatus = key.store(as: keyTag, replacing: !failIfExists)
     guard storeStatus == errSecSuccess else {
       ReactNativeBiometricDebug.debugLog("createKeys failed - Could not store the ML-DSA key: status \(storeStatus)")
-      handleError(.keyCreationFailed, reject: reject)
+      handleError(storeStatus == errSecDuplicateItem ? .keyAlreadyExists : .keyCreationFailed, reject: reject)
       return
     }
     let deleteStatus = SecItemDelete(secKeyQuery as CFDictionary)

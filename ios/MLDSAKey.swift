@@ -211,21 +211,22 @@ extension MLDSAKey {
     /// `errSecInteractionNotAllowed`, which the Keychain reports on a locked device.
     case failed(OSStatus)
 
-    var status: OSStatus {
+    /// Why `failIfExists` stops a creation, or nil when the lookup found no key.
+    var existenceError: ReactNativeBiometricsError? {
       switch self {
-      case .found: return errSecSuccess
-      case .notFound: return errSecItemNotFound
-      case .failed(let status): return status
+      case .notFound: return nil
+      case .found, .failed(errSecDecode): return .keyAlreadyExists
+      case .failed(let status): return MLDSAKey.existenceError(status)
       }
     }
   }
 
-  /// Why `failIfExists` stops a creation, or nil when the lookup found no key.
+  /// The same answer for the status of a Keychain lookup.
   static func existenceError(_ status: OSStatus) -> ReactNativeBiometricsError? {
     switch status {
     case errSecItemNotFound:
       return nil
-    case errSecSuccess, errSecInteractionNotAllowed, errSecDecode:
+    case errSecSuccess, errSecInteractionNotAllowed:
       return .keyAlreadyExists
     default:
       return .fromOSStatus(status)
@@ -262,12 +263,14 @@ extension MLDSAKey {
     case errSecItemNotFound:
       return .notFound
     default:
-      return .failed(status)
+      // errSecDecode is kept for an item that is there but holds no readable key.
+      return .failed(status == errSecDecode ? errSecInternalComponent : status)
     }
   }
 
-  /// Stores the key, replacing an ML-DSA key with the same tag.
-  func store(as keyTag: String) -> OSStatus {
+  /// Stores the key. With `replacing` false, the Keychain refuses a tag that
+  /// already has an ML-DSA key with `errSecDuplicateItem`.
+  func store(as keyTag: String, replacing: Bool = true) -> OSStatus {
     let encoder = PropertyListEncoder()
     encoder.outputFormat = .binary
     guard let data = try? encoder.encode(self) else {
@@ -278,9 +281,11 @@ extension MLDSAKey {
       kSecValueData as String: data,
       kSecAttrAccessible as String: Self.accessibility(for: authentication)
     ]
-    let status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
-    guard status == errSecItemNotFound else {
-      return status
+    if replacing {
+      let status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
+      guard status == errSecItemNotFound else {
+        return status
+      }
     }
     return SecItemAdd(query.merging(values) { _, new in new } as CFDictionary, nil)
   }
