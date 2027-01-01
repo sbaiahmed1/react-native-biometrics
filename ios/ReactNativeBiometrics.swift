@@ -824,7 +824,11 @@ public class ReactNativeBiometricsImpl: NSObject {
 
     if failIfExists {
       let secKeyStatus = SecItemCopyMatching(secKeyQuery as CFDictionary, nil)
-      if let error = MLDSAKey.existenceError(secKeyStatus) ?? MLDSAKey.find(keyTag).existenceError {
+      let secKeyExists = secKeyStatus == errSecSuccess || secKeyStatus == errSecInteractionNotAllowed
+      let secKeyError: ReactNativeBiometricsError? = secKeyExists
+        ? .keyAlreadyExists
+        : (secKeyStatus == errSecItemNotFound ? nil : .fromOSStatus(secKeyStatus))
+      if let error = secKeyError ?? MLDSAKey.find(keyTag).existenceError {
         ReactNativeBiometricDebug.debugLog("createKeys failed - Lookup for tag '\(keyTag)': \(error)")
         handleError(error, reject: reject)
         return
@@ -837,9 +841,9 @@ public class ReactNativeBiometricsImpl: NSObject {
 
     // Storing overwrites an ML-DSA key, so one that cannot be read now could not be put back.
     let previous = MLDSAKey.find(keyTag)
-    if case .failed(let status) = previous, status != errSecDecode {
+    if case .failed(.keychain(let status)) = previous {
       ReactNativeBiometricDebug.debugLog("createKeys failed - Could not read the existing ML-DSA key: status \(status)")
-      handleError(MLDSAKey.lookupError(status), reject: reject)
+      handleError(.fromOSStatus(status), reject: reject)
       return
     }
 
@@ -950,8 +954,8 @@ public class ReactNativeBiometricsImpl: NSObject {
     case .found(let key):
       resolve(["publicKey": key.publicKeySPKIBase64, "keyType": MLDSAKey.keyType])
       return
-    case .failed(let status):
-      handleError(MLDSAKey.lookupError(status), reject: reject)
+    case .failed(let failure):
+      handleError(failure.error, reject: reject)
       return
     case .notFound:
       break
@@ -1036,8 +1040,8 @@ public class ReactNativeBiometricsImpl: NSObject {
     case .found(let key):
       resolveKeyValidity(for: keyTag, currentKeyFingerprint: key.fingerprint, resolve: resolve, reject: reject)
       return
-    case .failed(let status):
-      handleError(MLDSAKey.lookupError(status), reject: reject)
+    case .failed(let failure):
+      handleError(failure.error, reject: reject)
       return
     case .notFound:
       break
@@ -1105,8 +1109,8 @@ public class ReactNativeBiometricsImpl: NSObject {
     case .found(let key):
       resolve(["keys": [["alias": listedKeyTag, "publicKey": key.publicKeySPKIBase64]]])
       return
-    case .failed(let status):
-      handleError(MLDSAKey.lookupError(status), reject: reject)
+    case .failed(let failure):
+      handleError(failure.error, reject: reject)
       return
     case .notFound:
       break
@@ -1209,17 +1213,17 @@ public class ReactNativeBiometricsImpl: NSObject {
     case .found(let key):
       validateMLDSAKeyIntegrity(key, keyTag: keyTag, resolve: resolve)
       return
-    case .failed(let status):
+    case .failed(let failure):
       resolve([
         "valid": false,
-        "keyExists": status == errSecInteractionNotAllowed,
+        "keyExists": failure.itemExists,
         "integrityChecks": [
           "keyFormatValid": false,
           "keyAccessible": false,
           "signatureTestPassed": false,
           "hardwareBacked": false
         ],
-        "error": MLDSAKey.lookupError(status).errorInfo.message
+        "error": failure.error.errorInfo.message
       ])
       return
     case .notFound:
@@ -1521,8 +1525,8 @@ public class ReactNativeBiometricsImpl: NSObject {
         }
       }
       return
-    case .failed(let status):
-      resolveFailure(MLDSAKey.lookupError(status))
+    case .failed(let failure):
+      resolveFailure(failure.error)
       return
     case .notFound:
       break
@@ -1716,8 +1720,8 @@ public class ReactNativeBiometricsImpl: NSObject {
     case .found(let key):
       signData(data, encoding: encoding, algorithm: requestedAlgorithm, with: key, resolve: resolve)
       return
-    case .failed(let status):
-      let info = MLDSAKey.lookupError(status).errorInfo
+    case .failed(let failure):
+      let info = failure.error.errorInfo
       resolve(["success": false, "error": info.message, "errorCode": info.code])
       return
     case .notFound:
@@ -1878,8 +1882,8 @@ public class ReactNativeBiometricsImpl: NSObject {
         resolve(["valid": false, "error": ReactNativeBiometricsError.signatureVerificationFailed.errorInfo.message])
       }
       return
-    case .failed(let status):
-      resolve(["valid": false, "error": MLDSAKey.lookupError(status).errorInfo.message])
+    case .failed(let failure):
+      resolve(["valid": false, "error": failure.error.errorInfo.message])
       return
     case .notFound:
       break
@@ -2003,13 +2007,13 @@ public class ReactNativeBiometricsImpl: NSObject {
         ] as [String: Any]
       ])
       return
-    case .failed(let status):
-      if status == errSecInteractionNotAllowed {
+    case .failed(let failure):
+      if case .keychain(errSecInteractionNotAllowed) = failure {
         resolve(["exists": true])
         return
       }
-      let info = MLDSAKey.lookupError(status).errorInfo
-      resolve(["exists": false, "error": info.message, "errorCode": info.code])
+      let info = failure.error.errorInfo
+      resolve(["exists": failure.itemExists, "error": info.message, "errorCode": info.code])
       return
     case .notFound:
       break

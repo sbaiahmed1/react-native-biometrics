@@ -207,34 +207,37 @@ extension MLDSAKey {
   enum Lookup {
     case found(MLDSAKey)
     case notFound
-    /// The Keychain could not return the key. It exists when the status is
-    /// `errSecInteractionNotAllowed`, which the Keychain reports on a locked device.
-    case failed(OSStatus)
+    case failed(Failure)
+
+    enum Failure {
+      /// The item is in the Keychain, but it holds no key that can be read.
+      case damaged
+      /// The Keychain did not return the item. On a locked device the item exists.
+      case keychain(OSStatus)
+
+      var itemExists: Bool {
+        switch self {
+        case .damaged: return true
+        case .keychain(let status): return status == errSecInteractionNotAllowed
+        }
+      }
+
+      var error: ReactNativeBiometricsError {
+        switch self {
+        case .damaged: return .invalidKeyReference
+        case .keychain(let status): return .fromOSStatus(status)
+        }
+      }
+    }
 
     /// Why `failIfExists` stops a creation, or nil when the lookup found no key.
     var existenceError: ReactNativeBiometricsError? {
       switch self {
       case .notFound: return nil
-      case .found, .failed(errSecDecode): return .keyAlreadyExists
-      case .failed(let status): return MLDSAKey.existenceError(status)
+      case .found: return .keyAlreadyExists
+      case .failed(let failure): return failure.itemExists ? .keyAlreadyExists : failure.error
       }
     }
-  }
-
-  /// The same answer for the status of a Keychain lookup.
-  static func existenceError(_ status: OSStatus) -> ReactNativeBiometricsError? {
-    switch status {
-    case errSecItemNotFound:
-      return nil
-    case errSecSuccess, errSecInteractionNotAllowed:
-      return .keyAlreadyExists
-    default:
-      return .fromOSStatus(status)
-    }
-  }
-
-  static func lookupError(_ status: OSStatus) -> ReactNativeBiometricsError {
-    return status == errSecDecode ? .invalidKeyReference : .fromOSStatus(status)
   }
 
   private static func keychainQuery(for keyTag: String) -> [String: Any] {
@@ -257,14 +260,13 @@ extension MLDSAKey {
     case errSecSuccess:
       guard let data = result as? Data,
             let key = try? PropertyListDecoder().decode(MLDSAKey.self, from: data) else {
-        return .failed(errSecDecode)
+        return .failed(.damaged)
       }
       return .found(key)
     case errSecItemNotFound:
       return .notFound
     default:
-      // errSecDecode is kept for an item that is there but holds no readable key.
-      return .failed(status == errSecDecode ? errSecInternalComponent : status)
+      return .failed(.keychain(status))
     }
   }
 
