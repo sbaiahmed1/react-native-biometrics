@@ -210,6 +210,26 @@ extension MLDSAKey {
     /// The Keychain could not return the key. It exists when the status is
     /// `errSecInteractionNotAllowed`, which the Keychain reports on a locked device.
     case failed(OSStatus)
+
+    var status: OSStatus {
+      switch self {
+      case .found: return errSecSuccess
+      case .notFound: return errSecItemNotFound
+      case .failed(let status): return status
+      }
+    }
+  }
+
+  /// Why `failIfExists` stops a creation, or nil when the lookup found no key.
+  static func existenceError(_ status: OSStatus) -> ReactNativeBiometricsError? {
+    switch status {
+    case errSecItemNotFound:
+      return nil
+    case errSecSuccess, errSecInteractionNotAllowed, errSecDecode:
+      return .keyAlreadyExists
+    default:
+      return .fromOSStatus(status)
+    }
   }
 
   static func lookupError(_ status: OSStatus) -> ReactNativeBiometricsError {

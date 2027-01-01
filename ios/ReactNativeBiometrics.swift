@@ -695,9 +695,9 @@ public class ReactNativeBiometricsImpl: NSObject {
 
     // Check if key already exists when failIfExists is true
     if failIfKeyExists {
-      if case .notFound = MLDSAKey.find(keyTag) {} else {
-        ReactNativeBiometricDebug.debugLog("createKeys failed - Key with tag '\(keyTag)' already exists")
-        handleError(.keyAlreadyExists, reject: reject)
+      if let error = MLDSAKey.existenceError(MLDSAKey.find(keyTag).status) {
+        ReactNativeBiometricDebug.debugLog("createKeys failed - Lookup for tag '\(keyTag)': \(error)")
+        handleError(error, reject: reject)
         return
       }
       let checkQuery = createKeychainQuery(keyTag: keyTag, includeSecureEnclave: biometricKeyType == .ec256)
@@ -823,13 +823,10 @@ public class ReactNativeBiometricsImpl: NSObject {
     let secKeyQuery = createKeychainQuery(keyTag: keyTag, includeSecureEnclave: false)
 
     if failIfExists {
-      var exists = SecItemCopyMatching(secKeyQuery as CFDictionary, nil) != errSecItemNotFound
-      if case .notFound = MLDSAKey.find(keyTag) {} else {
-        exists = true
-      }
-      if exists {
-        ReactNativeBiometricDebug.debugLog("createKeys failed - Key with tag '\(keyTag)' already exists")
-        handleError(.keyAlreadyExists, reject: reject)
+      let secKeyStatus = SecItemCopyMatching(secKeyQuery as CFDictionary, nil)
+      if let error = MLDSAKey.existenceError(secKeyStatus) ?? MLDSAKey.existenceError(MLDSAKey.find(keyTag).status) {
+        ReactNativeBiometricDebug.debugLog("createKeys failed - Lookup for tag '\(keyTag)': \(error)")
+        handleError(error, reject: reject)
         return
       }
     }
