@@ -35,7 +35,7 @@ The list doesn't depend on enrollment, so call [`isSensorAvailable()`](./core-fu
 
 On Android phones without StrongBox, the first call creates a temporary key of each type to read its level, then deletes it. That makes the first call slower than the next ones.
 
-`mldsa65` is in the list only when the device can create that key. StrongBox doesn't support it, so its level on Android is `TEE` or `Software`.
+`mldsa65` is in the list only when the device can create that key. StrongBox doesn't support it, so its level on Android is `TEE` or `Software`. If the check fails for a temporary reason, `mldsa65` is missing from that answer, and the next call checks again.
 
 On Android, the level is the one a key gets with the default `useStrongBox: true`. If StrongBox can't create a key, the library creates it outside StrongBox, so a key listed as `StrongBox` can end up in the `TEE`. To check a key that exists, read `integrityChecks.hardwareBacked` and `integrityChecks.strongBoxBacked` from [`validateKeyIntegrity()`](./key-integrity.md#validatekeyintegrity). That call shows a prompt when the key requires authentication.
 

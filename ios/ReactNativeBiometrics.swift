@@ -838,6 +838,14 @@ public class ReactNativeBiometricsImpl: NSObject {
       ? .none
       : (allowDeviceCredentials ? .biometricsOrPasscode : .biometrics)
 
+    // Storing overwrites an ML-DSA key, so one that cannot be read now could not be put back.
+    let previous = MLDSAKey.find(keyTag)
+    if case .failed(let status) = previous, status != errSecDecode {
+      ReactNativeBiometricDebug.debugLog("createKeys failed - Could not read the existing ML-DSA key: status \(status)")
+      handleError(MLDSAKey.lookupError(status), reject: reject)
+      return
+    }
+
     // Create and store the new key first, so a failure keeps the existing one.
     let key: MLDSAKey
     do {
@@ -847,7 +855,6 @@ public class ReactNativeBiometricsImpl: NSObject {
       handleError(error as? ReactNativeBiometricsError ?? .keyCreationFailed, reject: reject)
       return
     }
-    let previous = MLDSAKey.find(keyTag)
     let storeStatus = key.store(as: keyTag)
     guard storeStatus == errSecSuccess else {
       ReactNativeBiometricDebug.debugLog("createKeys failed - Could not store the ML-DSA key: status \(storeStatus)")
