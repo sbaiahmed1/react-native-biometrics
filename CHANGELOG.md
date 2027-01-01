@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.1.0](https://github.com/sbaiahmed1/react-native-biometrics/compare/v1.0.1...v1.1.0) (2027-01-01)
+
+### Features
+
+* add getSupportedKeyTypes() to list the key types a device can create ([01bd63e](https://github.com/sbaiahmed1/react-native-biometrics/commit/01bd63e6863bfa56ae7c5757d5e05b28401be1bb))
+* add the mldsa65 key type for post-quantum signatures ([dcaf7bc](https://github.com/sbaiahmed1/react-native-biometrics/commit/dcaf7bc87705407fd69b5a62da67356f635ed6a8))
+
+### Bug Fixes
+
+* **ios:** keep an ML-DSA key that cannot be read during a replacement ([0ac3508](https://github.com/sbaiahmed1/react-native-biometrics/commit/0ac3508248f4296d980adaad447557318643ed29))
+* **ios:** let the Keychain refuse a second ML-DSA key with failIfExists ([f975cfc](https://github.com/sbaiahmed1/react-native-biometrics/commit/f975cfce5e4515166534f53f9068ef7f689ff483))
+* **ios:** report a damaged ML-DSA key as existing ([c2f101e](https://github.com/sbaiahmed1/react-native-biometrics/commit/c2f101ea848256b79245be8a91dca3bf434cca99))
+* **ios:** report a failed Keychain lookup instead of an existing key ([3cb4a67](https://github.com/sbaiahmed1/react-native-biometrics/commit/3cb4a67da8b1491c20f3f8dd34f7ab513ffe7482))
+* keep the old key when Keystore refuses an ML-DSA key ([ef1c024](https://github.com/sbaiahmed1/react-native-biometrics/commit/ef1c024e98be49551fcbaabe6859912b1a8fdb83))
+* restore the old ML-DSA key when a replacement is undone ([b87a3a9](https://github.com/sbaiahmed1/react-native-biometrics/commit/b87a3a9a1043f439810ddf34caa910808928d5ee))
+
 ## [1.0.1](https://github.com/sbaiahmed1/react-native-biometrics/compare/v1.0.0...v1.0.1) (2026-12-31)
 
 ### Features
