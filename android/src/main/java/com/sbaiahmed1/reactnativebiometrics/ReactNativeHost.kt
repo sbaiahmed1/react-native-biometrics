@@ -25,8 +25,8 @@ internal class ReactNativeHost(private val context: ReactApplicationContext) : B
 
         override fun onHostDestroy() = listener.onHostDestroy()
       }
-    listeners[listener] = reactListener
-    context.addLifecycleEventListener(reactListener)
+    // Adding a listener twice has no effect, as in React Native.
+    if (listeners.putIfAbsent(listener, reactListener) == null) context.addLifecycleEventListener(reactListener)
   }
 
   override fun removeLifecycleEventListener(listener: LifecycleEventListener) {
