@@ -1,12 +1,8 @@
-import type { BiometricChangeEvent } from './NativeReactNativeBiometrics';
-import ReactNativeBiometrics from './nativeModule';
+import { DeviceEventEmitter, type EventSubscription, Platform } from './host';
+import ReactNativeBiometrics, {
+  type BiometricChangeEvent,
+} from './nativeModule';
 import { type LogEntry, logger, LogLevel } from './logger';
-// Biometric Change Detection API
-import {
-  DeviceEventEmitter,
-  type EventSubscription,
-  Platform,
-} from 'react-native';
 import { AuthType, BiometricStrength, type BiometryType } from './types';
 
 /**

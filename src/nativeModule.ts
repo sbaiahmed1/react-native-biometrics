@@ -2,6 +2,8 @@ import NativeReactNativeBiometrics, {
   type Spec,
 } from './NativeReactNativeBiometrics';
 
+export type { BiometricChangeEvent } from './NativeReactNativeBiometrics';
+
 export const NATIVE_MODULE_UNAVAILABLE = 'NATIVE_MODULE_UNAVAILABLE';
 
 const UNAVAILABLE_MESSAGE =
