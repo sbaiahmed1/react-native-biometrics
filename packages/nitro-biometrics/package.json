@@ -1,0 +1,166 @@
+{
+  "name": "nitro-biometrics",
+  "version": "0.0.0",
+  "description": "Face ID, Touch ID, fingerprint and hardware-backed signing keys for NitroUI. The NitroUI version of @sbaiahmed1/react-native-biometrics.",
+  "keywords": [
+    "nitro-ui",
+    "nitroui",
+    "nitro",
+    "nitro-modules",
+    "ios",
+    "android",
+    "biometrics",
+    "face-id",
+    "touch-id",
+    "fingerprint",
+    "secure-enclave",
+    "strongbox"
+  ],
+  "homepage": "https://github.com/sbaiahmed1/react-native-biometrics/tree/main/packages/nitro-biometrics#readme",
+  "bugs": "https://github.com/sbaiahmed1/react-native-biometrics/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sbaiahmed1/react-native-biometrics.git",
+    "directory": "packages/nitro-biometrics"
+  },
+  "license": "MIT",
+  "author": "Ahmed Sbai <ahmedclubust@gmail.com> (https://github.com/sbaiahmed1)",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.tsx",
+    "./types": "./src/types.ts",
+    "./package.json": "./package.json"
+  },
+  "imports": {
+    "#nitro/*": "./nitrogen/generated/shared/javascript/*.cjs"
+  },
+  "files": [
+    "Package.swift",
+    "android",
+    "core",
+    "ios",
+    "nitro.json",
+    "nitrogen/generated",
+    "src"
+  ],
+  "scripts": {
+    "specs": "node scripts/sync-core.mjs && nitrogen . --out nitrogen/generated",
+    "typecheck": "node scripts/sync-core.mjs && tsc --noEmit",
+    "prepack": "npm run specs"
+  },
+  "peerDependencies": {
+    "nitro-core": ">=1.0.0-alpha.0 <2.0.0",
+    "nitro-ui-core": ">=0.1.0 <1.0.0",
+    "nitro-ui-renderer": ">=0.1.0 <1.0.0"
+  },
+  "devDependencies": {
+    "nitro-core": "1.0.0-alpha.nightly.137.gd4793c40b8b8",
+    "nitro-ui-core": "0.8.0",
+    "nitro-ui-renderer": "0.8.0",
+    "nitro-ui-runtime": "0.8.0",
+    "nitrogen": "1.0.0-alpha.nightly.137.gd4793c40b8b8",
+    "typescript": "^5.8.3"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "release-it": {
+    "git": {
+      "commitMessage": "chore(nitro): release ${version}",
+      "tagName": "nitro-v${version}",
+      "tagMatch": "nitro-v*"
+    },
+    "npm": {
+      "publish": true
+    },
+    "github": {
+      "release": true,
+      "makeLatest": false,
+      "releaseName": "nitro-biometrics ${version}"
+    },
+    "plugins": {
+      "@release-it/conventional-changelog": {
+        "preset": {
+          "name": "conventionalcommits",
+          "types": [
+            {
+              "type": "feat",
+              "section": "Features"
+            },
+            {
+              "type": "fix",
+              "section": "Bug Fixes"
+            },
+            {
+              "type": "perf",
+              "section": "Performance Improvements"
+            },
+            {
+              "type": "revert",
+              "section": "Reverts"
+            },
+            {
+              "type": "docs",
+              "section": "Documentation"
+            },
+            {
+              "type": "refactor",
+              "hidden": true
+            },
+            {
+              "type": "test",
+              "hidden": true
+            },
+            {
+              "type": "build",
+              "hidden": true
+            },
+            {
+              "type": "ci",
+              "hidden": true
+            },
+            {
+              "type": "chore",
+              "hidden": true
+            },
+            {
+              "type": "style",
+              "hidden": true
+            }
+          ]
+        },
+        "infile": "CHANGELOG.md",
+        "header": "# Changelog",
+        "tagOpts": {
+          "prefix": "nitro-v"
+        },
+        "commitsOpts": {
+          "path": [
+            ":(top)packages/nitro-biometrics",
+            ":(top)ios/*.swift",
+            ":(top)android/src/main/java/com/sbaiahmed1/reactnativebiometrics/HostTypes.kt",
+            ":(top)android/src/main/java/com/sbaiahmed1/reactnativebiometrics/ReactNativeBiometricsSharedImpl.kt",
+            ":(top)android/src/main/java/com/sbaiahmed1/reactnativebiometrics/Utils.kt",
+            ":(top)src/index.tsx",
+            ":(top)src/logger.ts",
+            ":(top)src/types.ts"
+          ]
+        },
+        "gitRawCommitsOpts": {
+          "path": [
+            ":(top)packages/nitro-biometrics",
+            ":(top)ios/*.swift",
+            ":(top)android/src/main/java/com/sbaiahmed1/reactnativebiometrics/HostTypes.kt",
+            ":(top)android/src/main/java/com/sbaiahmed1/reactnativebiometrics/ReactNativeBiometricsSharedImpl.kt",
+            ":(top)android/src/main/java/com/sbaiahmed1/reactnativebiometrics/Utils.kt",
+            ":(top)src/index.tsx",
+            ":(top)src/logger.ts",
+            ":(top)src/types.ts"
+          ]
+        }
+      }
+    }
+  }
+}
