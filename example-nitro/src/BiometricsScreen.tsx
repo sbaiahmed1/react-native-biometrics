@@ -1,5 +1,5 @@
 import * as Biometrics from 'nitro-biometrics';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ScrollView,
   ScrollViewContent,
@@ -11,9 +11,10 @@ import {
 
 const KEY = 'example-biometric-key';
 const SILENT_KEY = 'example-silent-key';
+const GRAY = 0x888888ff;
 const buttonStyle = { background: 0x0a84ffff, cornerRadius: 10 };
 
-/** Every button is one call to the library. Its result or its error, with the code, goes to the log. */
+/** Every button is one call to the library. Its result or its error, with the code, shows under the button. */
 const actions: Record<string, () => Promise<unknown>> = {
   'isSensorAvailable': () => Biometrics.isSensorAvailable(),
   'getSupportedKeyTypes': () => Biometrics.getSupportedKeyTypes(),
@@ -79,19 +80,33 @@ const actions: Record<string, () => Promise<unknown>> = {
   'getDeviceIntegrityStatus': () => Biometrics.getDeviceIntegrityStatus(),
 };
 
-function Action({ name, onPress }: { name: string; onPress: () => void }) {
+interface ActionProps {
+  name: string;
+  /** Shown under the button, so it stays in view wherever the page is scrolled. */
+  result?: string;
+  onPress: (name: string) => void;
+}
+
+function Action({ name, result, onPress }: ActionProps) {
   const gestures = useMemo(() => {
     const tap = new TapGestureRecognizer();
-    tap.onTap = onPress;
+    tap.onTap = () => onPress(name);
     return [tap];
-  }, [onPress]);
+  }, [name, onPress]);
   return (
-    <View
-      style={buttonStyle}
-      layout={{ marginTop: 8, paddingVertical: 12, paddingHorizontal: 16 }}
-      gestureRecognizers={gestures}
-    >
-      <Text color="white">{name}</Text>
+    <View layout={{ marginTop: 8 }}>
+      <View
+        style={buttonStyle}
+        layout={{ paddingVertical: 12, paddingHorizontal: 16 }}
+        gestureRecognizers={gestures}
+      >
+        <Text color="white">{name}</Text>
+      </View>
+      {result !== undefined && (
+        <Text color={GRAY} layout={{ marginVertical: 8 }}>
+          {result}
+        </Text>
+      )}
     </View>
   );
 }
@@ -103,16 +118,17 @@ function Ticker() {
     const timer = setInterval(() => setTicks((value) => value + 1), 100);
     return () => clearInterval(timer);
   }, []);
-  return <Text color={0x888888ff}>{`main thread: ${ticks}`}</Text>;
+  return <Text color={GRAY}>{`main thread: ${ticks}`}</Text>;
 }
 
 export function BiometricsScreen() {
   const insets = useSafeAreaInsets();
-  const [log, setLog] = useState('Tap a call.');
+  const [change, setChange] = useState<string>();
+  const [last, setLast] = useState<{ name: string; result: string }>();
 
   useEffect(() => {
     const subscription = Biometrics.subscribeToBiometricChanges((event) =>
-      setLog(`change: ${JSON.stringify(event, null, 2)}`)
+      setChange(`change: ${JSON.stringify(event, null, 2)}`)
     );
     Biometrics.startBiometricChangeDetection().catch(console.error);
     return () => {
@@ -121,31 +137,35 @@ export function BiometricsScreen() {
     };
   }, []);
 
-  const buttons = useMemo(
-    () =>
-      Object.entries(actions).map(([name, run]) => {
-        const onPress = async () => {
-          setLog(`${name}…`);
-          try {
-            setLog(`${name}\n${JSON.stringify(await run(), null, 2)}`);
-          } catch (error) {
-            const { code, message } = error as Error & { code?: string };
-            setLog(`${name}\nrejected with ${code}: ${message}`);
-          }
-        };
-        return <Action key={name} name={name} onPress={onPress} />;
-      }),
-    []
-  );
+  const call = useCallback(async (name: string) => {
+    setLast({ name, result: 'running…' });
+    try {
+      const value = await actions[name]?.();
+      setLast({ name, result: JSON.stringify(value, null, 2) ?? 'done' });
+    } catch (error) {
+      const { code, message } = error as Error & { code?: string };
+      setLast({ name, result: `rejected with ${code}: ${message}` });
+    }
+  }, []);
 
   return (
     <View layout={{ flex: 1, paddingTop: insets.top, paddingHorizontal: 16 }}>
       <Ticker />
-      <Text color={0x888888ff} layout={{ minHeight: 180, marginTop: 8 }}>
-        {log}
-      </Text>
-      <ScrollView layout={{ flex: 1 }}>
-        <ScrollViewContent>{buttons}</ScrollViewContent>
+      <ScrollView
+        contentInsetAdjustmentBehavior="never"
+        layout={{ flex: 1, marginTop: 8 }}
+      >
+        <ScrollViewContent layout={{ paddingBottom: insets.bottom + 16 }}>
+          {change !== undefined && <Text color={GRAY}>{change}</Text>}
+          {Object.keys(actions).map((name) => (
+            <Action
+              key={name}
+              name={name}
+              result={last?.name === name ? last.result : undefined}
+              onPress={call}
+            />
+          ))}
+        </ScrollViewContent>
       </ScrollView>
     </View>
   );
