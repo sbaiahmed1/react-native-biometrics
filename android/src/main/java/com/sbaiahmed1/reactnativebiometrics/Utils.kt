@@ -8,9 +8,6 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
-import com.facebook.react.bridge.Arguments
-import com.facebook.react.bridge.WritableArray
-import com.facebook.react.bridge.WritableMap
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore

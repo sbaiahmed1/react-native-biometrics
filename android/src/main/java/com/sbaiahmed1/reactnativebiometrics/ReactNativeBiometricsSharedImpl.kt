@@ -9,12 +9,6 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
-import com.facebook.react.bridge.Arguments
-import com.facebook.react.bridge.Promise
-import com.facebook.react.bridge.ReactApplicationContext
-import com.facebook.react.bridge.ReadableMap
-import com.facebook.react.bridge.WritableMap
-import com.facebook.react.bridge.LifecycleEventListener
 import java.io.IOException
 import java.security.InvalidAlgorithmParameterException
 import java.security.KeyPairGenerator
@@ -33,7 +27,7 @@ import androidx.core.content.edit
  * Shared implementation for ReactNativeBiometrics that contains all the core logic.
  * The TurboModule in ReactNativeBiometricsModule delegates every call here.
  */
-class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationContext) {
+class ReactNativeBiometricsSharedImpl(private val context: Context, private val host: BiometricHost) {
 
   companion object {
     const val DEFAULT_KEY_ALIAS = "biometric_key"
@@ -327,7 +321,7 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
     }
 
     Handler(Looper.getMainLooper()).post {
-      val activity = context.currentActivity as? androidx.fragment.app.FragmentActivity
+      val activity = host.currentActivity as? androidx.fragment.app.FragmentActivity
       if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
         try {
           val biometricPrompt = BiometricPrompt(activity, executor, callback)
@@ -925,7 +919,7 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
     promise.resolve(currentAlias)
   }
 
-  private fun getBiometricCapabilities(): com.facebook.react.bridge.WritableArray {
+  private fun getBiometricCapabilities(): WritableArray {
     val capabilities = Arguments.createArray()
     val biometricManager = BiometricManager.from(context)
 
@@ -956,7 +950,7 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
     return keyguardManager.isKeyguardSecure
   }
 
-  private fun getEnrolledBiometrics(): com.facebook.react.bridge.WritableArray {
+  private fun getEnrolledBiometrics(): WritableArray {
     val enrolled = Arguments.createArray()
     val biometricManager = BiometricManager.from(context)
 
@@ -1079,7 +1073,7 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
     }
 
     Handler(Looper.getMainLooper()).post {
-      val activity = context.currentActivity as? androidx.fragment.app.FragmentActivity
+      val activity = host.currentActivity as? androidx.fragment.app.FragmentActivity
       if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
         try {
           val biometricPrompt = BiometricPrompt(activity, executor, callback)
@@ -1300,7 +1294,7 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
         val initialSignature = java.security.Signature.getInstance(BiometricUtils.getSignatureAlgorithm(privateKey))
         initialSignature.initSign(privateKey)
 
-        val activity = context.currentActivity as? FragmentActivity
+        val activity = host.currentActivity as? FragmentActivity
         if (activity == null || activity.isFinishing || activity.isDestroyed) {
           debugLog("validateKeyIntegrity failed - No valid activity available")
           result.putString("error", "No valid activity available for biometric authentication")
@@ -1657,7 +1651,7 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
 
       val promptInfo = promptInfoBuilder.build()
 
-      val activity = context.currentActivity as? FragmentActivity
+      val activity = host.currentActivity as? FragmentActivity
       if (activity == null || activity.isFinishing || activity.isDestroyed) {
         debugLog("verifyKeySignature failed - No valid activity available")
         promise.resolve(
@@ -2091,7 +2085,7 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
     if (!isDetectionActive) {
       isDetectionActive = true
       lastBiometricState = getCurrentBiometricState()
-      context.addLifecycleEventListener(lifecycleListener)
+      host.addLifecycleEventListener(lifecycleListener)
       debugLog("Started biometric change detection with lifecycle listener")
     }
   }
@@ -2099,7 +2093,7 @@ class ReactNativeBiometricsSharedImpl(private val context: ReactApplicationConte
   fun stopBiometricChangeDetection() {
     if (isDetectionActive) {
       isDetectionActive = false
-      context.removeLifecycleEventListener(lifecycleListener)
+      host.removeLifecycleEventListener(lifecycleListener)
       lastBiometricState = null
       debugLog("Stopped biometric change detection")
     }
