@@ -1,0 +1,9 @@
+# Copied from the React Native package by scripts/sync-core.mjs. Edit the originals.
+core/
+src/index.tsx
+src/logger.ts
+src/types.ts
+
+nitrogen/generated/
+.build/
+.swiftpm/

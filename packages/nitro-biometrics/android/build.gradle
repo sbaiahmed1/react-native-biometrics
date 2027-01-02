@@ -1,0 +1,10 @@
+// Applied to NitroUI's runtime library, which compiles this package's Kotlin.
+def packageDirectory = buildscript.sourceFile.parent
+
+// The code shared with the React Native package, copied there by scripts/sync-core.mjs.
+android.sourceSets.main.java.srcDir("${packageDirectory}/../core/android")
+
+dependencies {
+  implementation "androidx.biometric:biometric:1.4.0"
+  implementation "androidx.lifecycle:lifecycle-process:2.6.1"
+}
