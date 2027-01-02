@@ -37,7 +37,11 @@ export default defineConfig([
       'node_modules/',
       'lib/',
       'website/',
-      'plugin/build/'
+      'plugin/build/',
+      'packages/nitro-biometrics/core/',
+      'packages/nitro-biometrics/nitrogen/',
+      'example-nitro/.nitro/',
+      'example-nitro/android/**/build/',
     ],
   },
 ]);

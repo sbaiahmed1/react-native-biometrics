@@ -170,7 +170,8 @@
   "release-it": {
     "git": {
       "commitMessage": "chore: release ${version}",
-      "tagName": "v${version}"
+      "tagName": "v${version}",
+      "tagMatch": "v[0-9]*"
     },
     "npm": {
       "publish": true
@@ -230,7 +231,21 @@
           ]
         },
         "infile": "CHANGELOG.md",
-        "header": "# Changelog"
+        "header": "# Changelog",
+        "commitsOpts": {
+          "path": [
+            ":/",
+            ":(top,exclude)packages/nitro-biometrics",
+            ":(top,exclude)example-nitro"
+          ]
+        },
+        "gitRawCommitsOpts": {
+          "path": [
+            ":/",
+            ":(top,exclude)packages/nitro-biometrics",
+            ":(top,exclude)example-nitro"
+          ]
+        }
       }
     }
   },
