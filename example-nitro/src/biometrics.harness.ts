@@ -43,11 +43,14 @@ describe('calls', () => {
 
   it('run in the order they were made', async () => {
     const before = await getDefaultKeyAlias();
-    const configured = configureKeyAlias(KEY);
-    const alias = getDefaultKeyAlias();
-    await expect(configured).resolves.toBeUndefined();
-    await expect(alias).resolves.toBe(KEY);
-    await configureKeyAlias(before);
+    try {
+      const configured = configureKeyAlias(KEY);
+      const alias = getDefaultKeyAlias();
+      await expect(configured).resolves.toBeUndefined();
+      await expect(alias).resolves.toBe(KEY);
+    } finally {
+      await configureKeyAlias(before);
+    }
   });
 
   it(
@@ -62,12 +65,15 @@ describe('calls', () => {
         lastTick = now;
       };
       const timer = setInterval(tick, 1);
-      await createKeysWithOptions({
-        keyAlias: KEY,
-        keyType: 'rsa2048',
-        requireAuthentication: false,
-      });
-      clearInterval(timer);
+      try {
+        await createKeysWithOptions({
+          keyAlias: KEY,
+          keyType: 'rsa2048',
+          requireAuthentication: false,
+        });
+      } finally {
+        clearInterval(timer);
+      }
       tick();
       // A call can finish before the first tick, and nobody sees a block shorter than a frame.
       const allowed = Math.max((lastTick - start) / 2, FRAME);
