@@ -27,5 +27,5 @@
     "target": "ESNext",
     "verbatimModuleSyntax": true
   },
-  "exclude": ["website", "plugin"]
+  "exclude": ["website", "plugin", "packages", "example-nitro"]
 }
