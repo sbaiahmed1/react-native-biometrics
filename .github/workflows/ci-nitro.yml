@@ -1,0 +1,112 @@
+name: CI NitroUI
+
+# Builds packages/nitro-biometrics. ci.yml covers the React Native package.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'packages/nitro-biometrics/**'
+      - 'example-nitro/**'
+      # The code both packages share
+      - 'android/src/**'
+      - 'ios/**'
+      - 'src/**'
+      - '.github/workflows/ci-nitro.yml'
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: 1.4.5
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      # Copies the shared code and generates the bindings too.
+      - name: Install dependencies
+        working-directory: example-nitro
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck and test the package
+        working-directory: packages/nitro-biometrics
+        run: |
+          bun run typecheck
+          bun test
+
+      - name: Typecheck and bundle the example
+        working-directory: example-nitro
+        run: |
+          bun run typecheck
+          for platform in ios android; do
+            bun run nitro-ui bundle --platform "$platform" --release --output "$RUNNER_TEMP/$platform.js"
+          done
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Install JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Install Android build tools
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'ndk;29.0.14206865' 'cmake;3.22.1' > /dev/null
+
+      - name: Install dependencies
+        working-directory: example-nitro
+        run: bun install --frozen-lockfile
+
+      - name: Build the example for Android
+        working-directory: example-nitro
+        run: bun run android --build-only --abi x86_64
+
+  build-ios:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Install dependencies
+        working-directory: example-nitro
+        run: bun install --frozen-lockfile
+
+      # Built before the simulator boots, so the two do not compete for the runner.
+      - name: Build the example for iOS
+        working-directory: example-nitro
+        run: |
+          device=$(xcrun simctl create 'Nitro Biometrics' com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          bun run ios --build-only --device "$device"
+
+      - name: Run the tests on a simulator
+        working-directory: example-nitro
+        run: bun run test:ios --skip-build --device "$DEVICE"
